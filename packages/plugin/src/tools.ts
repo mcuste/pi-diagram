@@ -28,6 +28,7 @@ import {
   type Component,
   type DiagramCallView,
   type DiagramDisplay,
+  type DiagramResult,
   type DiagramResultView,
   type DisplayedAs,
   type DisplayTheme,
@@ -91,7 +92,7 @@ const DiagramProfile = literalUnion(PROFILE_NAMES, {
 
 const DiagramRender = literalUnion(RENDER_MODES, {
   description:
-    "`auto` prepares complete Unicode and PNG views. Ctrl+O replaces Unicode in Pi or opens OMP's latest PNG in a fullscreen overlay. Explicit modes override the display for this call.",
+    "`auto` prepares both Unicode and PNG. The host determines which views are available. Explicit modes override the display for this call.",
 });
 
 const DiagramFormat = literalUnion(ARTIFACT_FORMATS);
@@ -219,7 +220,7 @@ interface ToolDefinition<TParameters extends TSchema, TDetails> {
     options: { readonly expanded: boolean; readonly isPartial: boolean },
     theme: DisplayTheme,
     context?: unknown,
-  ) => Component;
+  ) => DiagramResult;
   execute(
     toolCallId: string,
     parameters: Static<TParameters>,
@@ -387,6 +388,7 @@ function expandedLines(details: DiagramToolDetails, displayedAs: DisplayedAs): r
 function displayView(details: DiagramToolDetails): DiagramResultView {
   return {
     requested: details.requested,
+    source: details.source,
     display: { format: details.renderedAs, content: details.textPreview },
     image: details.image,
     title: details.title,
@@ -402,7 +404,7 @@ function renderWith<TContext>(
   options: RenderOptions,
   theme: DisplayTheme,
   rawContext: unknown,
-): Component {
+): DiagramResult {
   const context = display.resolveContext(details, options, rawContext);
   return display.renderResult(displayView(details), options, theme, context);
 }
@@ -423,7 +425,7 @@ export function registerDiagramTools(
     parameters: DiagramParameters,
     approval: approvalFor,
     formatApprovalDetails: approvalDetails,
-    loadMode: "discoverable",
+    loadMode: "essential",
     concurrency: "shared",
     executionMode: "parallel",
     renderCall(args, themeOrOptions, ompTheme) {
@@ -456,7 +458,7 @@ export function registerDiagramTools(
       );
       updateOmpDiagramOverlay(
         context,
-        { image: rendering.image, title: rendering.title },
+        { image: rendering.image, title: rendering.title, source: rendering.source },
         (parameters.render ?? "auto") === "auto",
       );
       return {

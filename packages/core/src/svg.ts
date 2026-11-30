@@ -15,6 +15,7 @@ const SAFE_ELEMENTS: ReadonlySet<string> = new Set([
   "svg",
   "text",
   "tspan",
+  "use",
 ]);
 const SAFE_AT_RULES: ReadonlySet<string> = new Set(["font-face", "media"]);
 const UNSAFE_CSS_IDENTIFIERS: ReadonlySet<string> = new Set([
@@ -102,6 +103,23 @@ function parseElement(element: Element): void {
   for (let index = 0; index < element.attributes.length; index += 1) {
     const attribute = element.attributes.item(index);
     if (attribute !== null) {
+      if (name === "use") {
+        if (attribute.name === "href" || attribute.name === "xlink:href") {
+          const ref = attribute.value;
+          const target = element.ownerDocument?.getElementById(ref.slice(1));
+          if (
+            !/^#[A-Za-z_][-A-Za-z0-9_.:]*$/u.test(ref) ||
+            target?.tagName !== "path" ||
+            target.hasChildNodes()
+          ) {
+            throw new SvgOutputError("D2 SVG use must reference a local path.");
+          }
+          continue;
+        }
+        if (attribute.name !== "fill") {
+          throw new SvgOutputError(`D2 SVG use contains unsupported attribute ${attribute.name}.`);
+        }
+      }
       parseAttribute(attribute.name, attribute.value);
     }
   }
@@ -128,7 +146,7 @@ function parseAttribute(name: string, value: string): void {
   const normalized = name.toLowerCase();
   if (
     normalized.startsWith("on") ||
-    ["action", "data", "href", "src", "xlink:href"].includes(normalized)
+    ["action", "data", "href", "src", "xlink:href", "xml:base"].includes(normalized)
   ) {
     throw new SvgOutputError(`D2 SVG contains unsafe attribute ${name}.`);
   }

@@ -35,11 +35,11 @@
     "test:integration": "pnpm build && pnpm -r test:integration"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.12",
-    "@types/node": "^26.4.1",
+    "@biomejs/biome": "2.6.8",
+    "@types/node": "^26.6.11",
     "esbuild": "0.28.2",
-    "knip": "6.34.0",
-    "publint": "0.3.24",
+    "knip": "6.48.0",
+    "publint": "0.3.25",
     "typescript": "^7.0.2"
   },
   "knip": {
@@ -105,7 +105,7 @@
   },
   "omp": {
     "extensions": [
-      "./packages/plugin/dist/extension.js"
+      "./packages/plugin/dist/extension-omp.js"
     ],
     "video": "https://cdn.jsdelivr.net/gh/mcuste/pi-diagram@main/docs/demo/pi-diagram-demo.mp4",
     "image": "https://cdn.jsdelivr.net/gh/mcuste/pi-diagram@main/docs/demo/pi-diagram-preview.png"

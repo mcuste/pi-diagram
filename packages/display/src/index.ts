@@ -2,6 +2,7 @@ export type {
   Component,
   DiagramCallView,
   DiagramDisplay,
+  DiagramResult,
   DiagramResultView,
   DisplayedAs,
   DisplayImage,

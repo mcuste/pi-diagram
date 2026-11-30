@@ -33,6 +33,7 @@ type DisplayText =
 
 export interface DiagramResultView {
   readonly requested: DisplayRequest;
+  readonly source: string;
   readonly display: DisplayText;
   readonly image: DisplayImage | undefined;
   readonly title: string | undefined;
@@ -45,6 +46,8 @@ export interface RenderOptions {
   readonly isPartial: boolean;
 }
 
+export type DiagramResult = Component | { readonly kind: string };
+
 export interface DiagramDisplay<TContext> {
   resolveContext(key: object, options: RenderOptions, rawContext: unknown): TContext;
   renderCall(view: DiagramCallView, theme: DisplayTheme): Component;
@@ -53,5 +56,5 @@ export interface DiagramDisplay<TContext> {
     options: RenderOptions,
     theme: DisplayTheme,
     context: TContext,
-  ): Component;
+  ): DiagramResult;
 }

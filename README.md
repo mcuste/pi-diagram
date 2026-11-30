@@ -17,8 +17,6 @@ If any of those names are new to you:
 - **Pi** and **Oh My Pi** are terminal coding agents. An **extension** is an npm package they load
   at startup to add tools the model can call.
 
-
-
 ## Why
 
 Coding agents explain spatial things in prose: "A calls B, B queues C, C writes D, D emits an event
@@ -118,14 +116,14 @@ core.api -> core.worker: enqueue
 Containers, sequence diagrams, SQL tables, class shapes, and state flows all work from the same
 language.
 
-| Field | Purpose |
-| --- | --- |
-| `source` | The diagram, in D2 |
-| `title` | Label shown above the diagram |
-| `render` | `auto` prepares Unicode and PNG; `image`, `unicode`, and `source` choose a view |
-| `profile` | What the diagram is for. It sets the layout engine, theme, and spacing |
+| Field     | Purpose                                                                         |
+| --------- | ------------------------------------------------------------------------------- |
+| `source`  | The diagram, in D2                                                              |
+| `title`   | Label shown above the diagram                                                   |
+| `render`  | `auto` prepares Unicode and PNG; `image`, `unicode`, and `source` choose a view |
+| `profile` | What the diagram is for. It sets the layout engine, theme, and spacing          |
 | `formats` | Files to produce: `source`, `svg`, `png`, `txt`. Written outside the repository |
-| `save` | Also copy them into the repository. `dir` is required |
+| `save`    | Also copy them into the repository. `dir` is required                           |
 
 ## When the model draws
 
@@ -145,15 +143,15 @@ out when the `diagram` tool is not active.
 
 The model says what a diagram is for, and the tool decides how it looks:
 
-| Profile | For | Drawn as |
-| --- | --- | --- |
-| `explain` | States, decisions, transformations, or process flow inside an answer | Hand drawn, neutral theme, small margins |
-| `architecture` | Runtime services and infrastructure without C4 levels | Neutral theme, more room between rows so edges stay separable |
-| `data` | Stored records and relations, or types and public APIs | Neutral theme, tight spacing: tables and classes are tall already |
-| `docs` | A saved diagram when no more specific profile fits | Grey theme that prints in greyscale, page-sized margins |
-| `tree` | Folders, call trees, or other parent-child structures | Dagre, which fans children out under their parent |
-| `c4` | System scope, users, external systems, runnable units, or module responsibilities | Architecture spacing under the C4 palette |
-| `dependency` | Imports, packages, build order, coupling, impact, or cycles | The tightest spacing, cutting the room edges take past nodes |
+| Profile        | For                                                                               | Drawn as                                                          |
+| -------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `explain`      | States, decisions, transformations, or process flow inside an answer              | Hand drawn, neutral theme, small margins                          |
+| `architecture` | Runtime services and infrastructure without C4 levels                             | Neutral theme, more room between rows so edges stay separable     |
+| `data`         | Stored records and relations, or types and public APIs                            | Neutral theme, tight spacing: tables and classes are tall already |
+| `docs`         | A saved diagram when no more specific profile fits                                | Grey theme that prints in greyscale, page-sized margins           |
+| `tree`         | Folders, call trees, or other parent-child structures                             | Dagre, which fans children out under their parent                 |
+| `c4`           | System scope, users, external systems, runnable units, or module responsibilities | Architecture spacing under the C4 palette                         |
+| `dependency`   | Imports, packages, build order, coupling, impact, or cycles                       | The tightest spacing, cutting the room edges take past nodes      |
 
 `explain` is the default and is drawn by hand: an answer in a conversation is a rough model, and a
 crisp diagram claims more precision than it has. Every other profile is crisp.
@@ -167,33 +165,26 @@ drawing.
 
 Every call prepares Unicode, SVG, and PNG from the same D2 source.
 
-Pi shows Unicode in its live tool row. Press `Ctrl+O` to replace it with the PNG and press it again
-to return to Unicode. If the terminal or harness has no image protocol, expansion keeps the Unicode
-view and reports `This terminal cannot display inline images.` A multiplexer between the terminal
-and agent must forward the protocol. tmux needs `allow-passthrough`, and herdr needs
-`experimental.kitty_graphics`.
+Pi shows Unicode by default. Press `Ctrl+O` to show the D2 definition and press it again to
+return to the diagram. When PNG generation succeeds, both views show the full `file:///` URL.
+Click it in a terminal that supports hyperlinks, or copy it into a browser.
 
-OMP keeps complete Unicode in the chronological tool result because settled transcript rows are
-immutable. `Ctrl+O` opens the latest diagram's PNG in a viewport-fitted fullscreen overlay. Press
-`Ctrl+O` or `Esc` to close it and return to the transcript. The `Open PNG` link remains available
-independently.
+OMP 19 replaced the terminal UI API this extension used to display PNGs inline. The transcript
+shows the Unicode diagram instead. When PNG generation succeeds, the full `file:///` URL appears
+below the diagram. Click it if your terminal recognizes file URLs, or copy it into a browser.
 
-OMP owns the shared terminal image budget. Closing an overlay does not purge unrelated terminal
-images; the host evicts cached graphics under its normal budget policy.
+Press `Ctrl+O` to show the latest diagram's D2 definition above the editor. Press it again to
+hide the source. This works even when no PNG was generated and does not take keyboard focus.
+Older OMP versions with the legacy image API use `Ctrl+O` for a PNG overlay instead.
 
 Per-call overrides remain available when the user requests another method:
 
-- `render: "image"` shows a compact inline PNG. Pi can zoom it with `Ctrl+O`.
+- `render: "image"` shows a compact inline PNG where the host supports it. Pi can zoom it with `Ctrl+O`.
 - `render: "unicode"` keeps Unicode in both Pi views.
 - `render: "source"` shows the D2 source.
 
 The PNG never enters the model's context. It is written to a private temporary directory and read
 only by the display renderer.
-
-Where the terminal supports OSC 8 hyperlinks, OMP shows the linked PNG file name below the Unicode
-tool result. Pi links the title above the PNG, or the file name below an untitled PNG. Open that link
-to pan or zoom beyond the terminal view. Ghostty, Kitty, WezTerm, and iTerm2 support these links, some
-of them on a modified click.
 
 D2 exports PNG by driving a headless browser it downloads on first use, which this tool will not
 do during a call. Instead the SVG is rasterized locally by
@@ -216,11 +207,11 @@ D2 version, file paths, diagnostics, and source.
 Most diagrams explain something in passing and should leave nothing behind. So nothing is written
 unless it is asked for, and the repository is never the default:
 
-| Call | Files | Approval |
-| --- | --- | --- |
-| `{ source }` | none, the diagram is only in the transcript | read |
-| `{ source, formats: ["svg"] }` | an SVG in a private temp directory, path returned | read |
-| `{ source, title, save: { dir: "docs/diagrams" } }` | editable D2 plus an embeddable SVG | write, prompts with the exact files |
+| Call                                                | Files                                             | Approval                            |
+| --------------------------------------------------- | ------------------------------------------------- | ----------------------------------- |
+| `{ source }`                                        | none, the diagram is only in the transcript       | read                                |
+| `{ source, formats: ["svg"] }`                      | an SVG in a private temp directory, path returned | read                                |
+| `{ source, title, save: { dir: "docs/diagrams" } }` | editable D2 plus an embeddable SVG                | write, prompts with the exact files |
 
 `save.dir` has no default. There is no directory convention that holds across repositories, so
 the destination has to be named. Only pass `save` when the user asked to keep the diagram. A

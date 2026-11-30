@@ -1,6 +1,5 @@
-import { readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
-import { basename } from "node:path";
 import { pathToFileURL } from "node:url";
 import { isRecord, isSessionArtifactPath, parseRenderedPng } from "@mcuste/pi-diagram-core";
 import type {
@@ -20,7 +19,7 @@ export const UNBOUNDED_WIDTH_CELLS = Number.MAX_SAFE_INTEGER;
 export const IMAGE_UNAVAILABLE_WARNING = "This terminal cannot display inline images.";
 
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
-const TUI_PACKAGES = ["@earendil-works/pi-tui", "@oh-my-pi/pi-tui"] as const;
+const TUI_PACKAGES = ["@oh-my-pi/pi-tui", "@earendil-works/pi-tui"] as const;
 
 type ImageProtocol = "kitty" | "iterm2" | "sixel";
 
@@ -162,6 +161,13 @@ export function fallbackState(key: object): Record<string, unknown> {
 let tui: TuiModule | undefined;
 let tuiLoading: Promise<void> | undefined;
 
+type NodeFactory = (kind: string, props: Record<string, unknown>) => { readonly kind: string };
+let ompNodes: { jsx: NodeFactory; nativeRendering: () => boolean } | undefined;
+
+export function nativeNodeFactory(): NodeFactory | undefined {
+  return ompNodes?.nativeRendering() ? ompNodes.jsx : undefined;
+}
+
 /** Resolve from the host so its TUI version wins. */
 export function tuiSpecifier(entry: string | undefined): string | undefined {
   if (entry === undefined) {
@@ -191,6 +197,16 @@ export function primeDisplay(): Promise<void> {
   const specifier = tuiSpecifier(process.argv[1]);
   tuiLoading = loadTui(specifier).then((module) => {
     tui = parseTuiModule(module);
+    if (
+      isRecord(module) &&
+      typeof module.jsx === "function" &&
+      typeof module.nativeRendering === "function"
+    ) {
+      ompNodes = {
+        jsx: module.jsx as NodeFactory,
+        nativeRendering: module.nativeRendering as () => boolean,
+      };
+    }
     readCapabilities(module);
   });
   return tuiLoading;
@@ -200,11 +216,9 @@ async function loadTui(specifier: string | undefined): Promise<unknown> {
   if (specifier !== undefined) {
     try {
       return await import(specifier);
-    } catch {
-      // Compiled OMP has no filesystem package path.
-    }
+    } catch {}
   }
-  // OMP rewrites this legacy literal to its bundled TUI.
+  // Each bundle imports only the TUI package its host supports.
   try {
     return await import("@earendil-works/pi-tui");
   } catch {
@@ -273,13 +287,26 @@ export function imageUrl(image: DisplayImage): string | undefined {
     : undefined;
 }
 
-export function hyperlink(text: string, url: string): string {
+function hyperlink(text: string, url: string): string {
   return tui?.hyperlink?.(text, url) ?? `\x1b]8;;${url}\x1b\\${text}\x1b]8;;\x1b\\`;
 }
 
-/** The link text is the file name alone. */
-export function pngLink(image: DisplayImage, url: string): string {
-  return hyperlink(basename(image.path), url);
+export function pngLink(image: DisplayImage): Component | undefined {
+  if (!isSessionArtifactPath(image.path) || !existsSync(image.path)) return undefined;
+  const url = pathToFileURL(image.path).href;
+  const linked = currentCapabilities()?.hyperlinks === true;
+  return {
+    render(width) {
+      const rows: string[] = [];
+      if (width < 1) return rows;
+      for (let start = 0; start < url.length; start += width) {
+        const text = url.slice(start, start + width);
+        rows.push(linked ? hyperlink(text, url) : text);
+      }
+      return rows;
+    },
+    invalidate() {},
+  };
 }
 
 export function renderCall(view: DiagramCallView, theme: DisplayTheme): Component {

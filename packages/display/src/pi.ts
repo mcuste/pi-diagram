@@ -12,8 +12,6 @@ import {
   createImage,
   createPreviewImage,
   fallbackState,
-  hyperlink,
-  imageUrl,
   pngLink,
   ResultComponent,
   renderCall,
@@ -46,7 +44,8 @@ function renderPiResult(
   theme: DisplayTheme,
   context: PiContext,
 ): ResultComponent {
-  const wantsImage = view.requested === "image" || (view.requested === "auto" && options.expanded);
+  const wantsImage = view.requested === "image";
+  const showSource = view.requested === "auto" && options.expanded;
   const { picture, notes } = chooseImage(
     view,
     wantsImage,
@@ -55,30 +54,28 @@ function renderPiResult(
   );
   const hint = piHint(view, options, picture !== undefined);
   const container = new ResultComponent(theme);
-  const url = picture !== undefined && view.image !== undefined ? imageUrl(view.image) : undefined;
+  const link = view.image === undefined ? undefined : pngLink(view.image);
 
   if (view.title !== undefined) {
-    container.line(url === undefined ? view.title : hyperlink(view.title, url));
+    container.line(view.title);
   }
   if (picture === undefined) {
-    container.line(view.display.content);
+    container.line(showSource ? view.source : view.display.content);
     if (hint !== undefined && !wantsImage) {
       container.muted(hint);
     }
   } else {
     container.addChild(picture);
-    if (view.title === undefined && url !== undefined && view.image !== undefined) {
-      container.muted(pngLink(view.image, url));
-    }
     if (hint !== undefined) {
       container.muted(hint);
     }
   }
+  if (link !== undefined) container.addChild(link);
 
   const footer = [
     ...notes,
     ...(options.expanded
-      ? view.details(picture === undefined ? view.display.format : "image")
+      ? view.details(showSource ? "source" : picture === undefined ? view.display.format : "image")
       : []),
   ];
   if (footer.length > 0) {
@@ -107,11 +104,8 @@ function piHint(
   options: RenderOptions,
   imageShown: boolean,
 ): string | undefined {
-  if (view.requested === "auto" && !options.expanded && view.image !== undefined) {
-    return "Ctrl+O: view PNG";
-  }
-  if (view.requested === "auto" && options.expanded && imageShown) {
-    return "Ctrl+O: show Unicode";
+  if (view.requested === "auto") {
+    return options.expanded ? "Ctrl+O: show diagram" : "Ctrl+O: view D2 source";
   }
   if (view.requested === "image" && imageShown) {
     return options.expanded ? "Ctrl+O: fit image" : "Ctrl+O: zoom image";

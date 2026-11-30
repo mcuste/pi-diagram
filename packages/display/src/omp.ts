@@ -1,20 +1,24 @@
-import { isRecord } from "@mcuste/pi-diagram-core";
+import { pathToFileURL } from "node:url";
+import { isRecord, isSessionArtifactPath } from "@mcuste/pi-diagram-core";
 import type {
   Component,
   DiagramDisplay,
+  DiagramResult,
   DiagramResultView,
   DisplayImage,
   DisplayTheme,
+  RenderOptions,
 } from "./contracts.js";
 import {
   chooseImage,
   createImage,
   createPreviewImage,
+  displayLoaded,
   fallbackState,
   IMAGE_UNAVAILABLE_WARNING,
   imageUrl,
+  nativeNodeFactory,
   PREVIEW_MAX_HEIGHT_CELLS,
-  pngLink,
   ResultComponent,
   renderCall,
   StackComponent,
@@ -47,6 +51,7 @@ type OverlayFactory = (
 
 interface OmpUi {
   getToolsExpanded(): boolean;
+  setWidget(key: string, lines: readonly string[] | undefined): void;
   setToolsExpanded(expanded: boolean): void;
   custom(
     factory: OverlayFactory,
@@ -70,10 +75,12 @@ interface OmpToolContext {
 interface OmpOverlayView {
   readonly image: DisplayImage | undefined;
   readonly title: string | undefined;
+  readonly source: string;
 }
 
 interface ToggleState {
   view: OmpOverlayView | undefined;
+  shownSource: OmpOverlayView | undefined;
   overlayOpen: boolean;
 }
 
@@ -82,18 +89,18 @@ export function updateOmpDiagramOverlay(
   view: OmpOverlayView,
   enabled: boolean,
 ): void {
-  if (!isOmpToolContext(rawContext)) {
+  if (!isOmpToolContext(rawContext) || (isRecord(rawContext) && rawContext.hasUI === false)) {
     return;
   }
   const { ui } = rawContext;
   let state = toggleStates.get(ui);
   if (state === undefined) {
-    const created: ToggleState = { view: undefined, overlayOpen: false };
+    const created: ToggleState = { view: undefined, shownSource: undefined, overlayOpen: false };
     toggleStates.set(ui, created);
     rawContext.setInterval(() => syncDiagramOverlay(ui, created), 75);
     state = created;
   }
-  state.view = enabled ? view : undefined;
+  state.view = enabled || !displayLoaded() ? view : undefined;
   syncDiagramOverlay(ui, state);
 }
 
@@ -106,17 +113,33 @@ function isOmpToolContext(value: unknown): value is OmpToolContext {
     typeof value.setInterval === "function" &&
     isRecord(ui) &&
     typeof ui.getToolsExpanded === "function" &&
-    typeof ui.setToolsExpanded === "function" &&
-    typeof ui.custom === "function"
+    (displayLoaded()
+      ? typeof ui.setToolsExpanded === "function" && typeof ui.custom === "function"
+      : typeof ui.setWidget === "function")
   );
 }
 
 function syncDiagramOverlay(ui: OmpUi, state: ToggleState): void {
   const view = state.view;
   const image = view?.image;
-  if (view === undefined || image === undefined || state.overlayOpen || !ui.getToolsExpanded()) {
+  if (!displayLoaded()) {
+    const next = ui.getToolsExpanded() ? view : undefined;
+    if (next !== state.shownSource) {
+      ui.setWidget(
+        "pi-diagram.source",
+        next && [
+          `D2 source · ${next.title ?? "Diagram"} · Ctrl+O to hide`,
+          ...next.source.split("\n"),
+        ],
+      );
+      state.shownSource = next;
+    }
     return;
   }
+  if (view === undefined || state.overlayOpen || !ui.getToolsExpanded()) {
+    return;
+  }
+  if (image === undefined) return;
   const { title } = view;
   state.overlayOpen = true;
   const imageState: Record<string, unknown> = {};
@@ -141,7 +164,7 @@ function syncDiagramOverlay(ui: OmpUi, state: ToggleState): void {
     .then(finish, finish);
 }
 
-class OmpPngOverlay implements Component {
+class DiagramOverlay implements Component {
   private closed = false;
 
   constructor(
@@ -161,7 +184,7 @@ class OmpPngOverlay implements Component {
   handleInput(data: string): void {
     if (
       !this.closed &&
-      (this.keybindings.matches(data, "app.tools.expand") || data === "\x0f" || data === "\x1b")
+      (data === "\x0f" || data === "\x1b" || this.keybindings.matches(data, "app.tools.expand"))
     ) {
       this.closed = true;
       this.done(undefined);
@@ -194,7 +217,7 @@ function renderPngOverlay(
     imageKey: `${WIDGET_KEY}:${image.path}`,
   });
   container.addChild(picture ?? new TextComponent(theme.fg("muted", IMAGE_UNAVAILABLE_WARNING)));
-  return new OmpPngOverlay(container, keybindings, done);
+  return new DiagramOverlay(container, keybindings, done);
 }
 
 export function isOmpRenderContext(rawContext: unknown): boolean {
@@ -214,28 +237,54 @@ export const ompDisplay: DiagramDisplay<OmpContext> = {
 /** `auto` keeps the text row and offers the overlay; an image request draws in place. */
 function renderOmpResult(
   view: DiagramResultView,
-  _options: unknown,
+  _options: RenderOptions,
   theme: DisplayTheme,
   context: OmpContext,
-): ResultComponent {
-  const { picture, notes } = chooseImage(view, view.requested === "image", (image) =>
-    createPreviewImage(image, theme, context.state),
+): DiagramResult {
+  const canPreview = displayLoaded();
+  const { picture, notes } = chooseImage(
+    view,
+    view.requested === "image",
+    (image) => createPreviewImage(image, theme, context.state),
+    canPreview ? undefined : "This host cannot display inline diagrams.",
   );
-  const container = new ResultComponent(theme);
-  const url = view.image === undefined ? undefined : imageUrl(view.image);
-
-  if (view.title !== undefined) {
-    container.line(view.title);
+  const image = view.image;
+  const url =
+    image === undefined
+      ? undefined
+      : canPreview
+        ? imageUrl(image)
+        : isSessionArtifactPath(image.path)
+          ? pathToFileURL(image.path).href
+          : undefined;
+  const jsx = nativeNodeFactory();
+  if (jsx) {
+    const children = [jsx("text", { text: view.display.content, wrap: "none" })];
+    if (view.title) children.unshift(jsx("text", { text: view.title }));
+    if (url) children.push(jsx("text", { text: url, wrap: "char" }));
+    for (const note of notes) children.push(jsx("text", { text: note, tone: "muted" }));
+    return jsx("col", { children });
   }
+  const container = new ResultComponent(theme);
   if (picture === undefined) {
     container.line(view.display.content);
   } else {
     container.addChild(picture);
   }
-  if (url !== undefined && view.image !== undefined) {
-    container.muted(`Open PNG: ${pngLink(view.image, url)}`);
+  if (url !== undefined) {
+    container.addChild({
+      render(width) {
+        if (width < 1) return [];
+        const rows: string[] = [];
+        for (let start = 0; start < url.length; start += width) {
+          rows.push(url.slice(start, start + width));
+        }
+        return rows;
+      },
+      invalidate() {},
+    });
   }
-  if (view.requested === "auto" && view.image !== undefined) {
+  if (canPreview && view.requested === "auto" && image !== undefined) {
     container.muted("Ctrl+O: view latest PNG");
   }
   if (notes.length > 0) {

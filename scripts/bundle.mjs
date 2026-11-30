@@ -1,25 +1,26 @@
-/**
- * Bundles the extension into one file so the published package carries the private workspace
- * packages inside it. Third-party packages stay external and are installed as dependencies.
- */
+import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 const plugin = new URL("../packages/plugin/", import.meta.url);
+const piTui = "@earendil-works/pi-tui";
+const ompTui = "@oh-my-pi/pi-tui";
 
-await build({
-  entryPoints: [new URL("src/index.ts", plugin).pathname],
-  outfile: new URL("dist/extension.js", plugin).pathname,
-  bundle: true,
-  format: "esm",
-  platform: "node",
-  target: "node22",
-  sourcemap: true,
-  external: [
-    "@resvg/resvg-js",
-    "@xmldom/xmldom",
-    "typebox",
-    "@earendil-works/pi-tui",
-    "@oh-my-pi/pi-tui",
-  ],
-  logLevel: "warning",
-});
+await Promise.all(
+  [
+    { entry: "extension", tui: piTui },
+    { entry: "extension-omp", tui: ompTui, alias: { [piTui]: ompTui } },
+  ].map(({ entry, tui, alias }) =>
+    build({
+      entryPoints: [fileURLToPath(new URL("src/index.ts", plugin))],
+      outfile: fileURLToPath(new URL(`dist/${entry}.js`, plugin)),
+      bundle: true,
+      format: "esm",
+      platform: "node",
+      target: "node22",
+      sourcemap: true,
+      alias,
+      external: ["@resvg/resvg-js", "@xmldom/xmldom", "typebox", tui],
+      logLevel: "warning",
+    }),
+  ),
+);

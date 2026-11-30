@@ -7,45 +7,44 @@ The repository is a pnpm workspace. Each package under `packages/` has its own `
 references build them in dependency order and reject an import that skips a layer. All four are
 published together under one version.
 
-| Package | Depends on | Contents |
-| --- | --- | --- |
-| `packages/core` | | Shared contracts and parsers that every other package uses |
-| `packages/d2` | core | The render pipeline: preflight, profiles, the D2 CLI run, rasterization |
-| `packages/display` | core | Host TUI loading plus the Pi and Oh My Pi result renderers |
-| `packages/plugin` | core, d2, display | The `@mcuste/pi-diagram` extension both hosts install |
+| Package            | Depends on        | Contents                                                                |
+| ------------------ | ----------------- | ----------------------------------------------------------------------- |
+| `packages/core`    |                   | Shared contracts and parsers that every other package uses              |
+| `packages/d2`      | core              | The render pipeline: preflight, profiles, the D2 CLI run, rasterization |
+| `packages/display` | core              | Host TUI loading plus the Pi and Oh My Pi result renderers              |
+| `packages/plugin`  | core, d2, display | The `@mcuste/pi-diagram` extension both hosts install                   |
 
-Only `@mcuste/pi-diagram` is published. The other three are private: esbuild bundles them into
-`packages/plugin/dist/extension.js`, which is the file both hosts load and the package's only
-export. Third-party packages stay outside the bundle as normal dependencies.
+Only `@mcuste/pi-diagram` is published. Esbuild includes the three private workspace packages
+in each host bundle. Third-party packages remain external.
 
-| Path | Contents |
-| --- | --- |
-| `packages/core/src/diagnostics.ts` | The diagnostic vocabulary and `DiagramSourceError` |
-| `packages/core/src/normalize.ts` | Source normalization and title parsing |
-| `packages/core/src/artifacts.ts` | The temp store, workspace path safety, and atomic bundle writes |
-| `packages/core/src/cache.ts` | The render cache: its key, and the bounded store on disk |
-| `packages/core/src/svg.ts` | Structural SVG and stylesheet parsing before rasterizing or saving |
-| `packages/core/src/png.ts` | The checks on PNG bytes before they are stored or displayed |
-| `packages/core/src/terminal.ts` | Control-character parsing for text that reaches a terminal |
-| `packages/core/src/process.ts` | Child process execution |
-| `packages/d2/src/render.ts` | Unicode, SVG, and PNG generation, fallbacks, and transcript limits |
-| `packages/d2/src/runner.ts` | D2 discovery, version check, and the isolated render |
-| `packages/d2/src/preflight.ts` | The safe-subset lexer |
-| `packages/d2/src/profiles.ts` | What each profile does to a picture: engine, theme, and spacing |
-| `packages/d2/src/diagnostics.ts` | Parsing of D2's errors into the shared vocabulary |
-| `packages/d2/src/fonts.ts` | Recovering the fonts D2 embeds in its SVG, and what they can draw |
-| `packages/d2/src/raster.ts` | Drawing the SVG as a PNG with resvg, and the image cache |
-| `packages/display/src/` | Shared terminal image support plus separate Pi and Oh My Pi renderers |
-| `packages/plugin/src/index.ts` | Extension entry point, and the input to the bundle |
-| `packages/plugin/src/tools.ts` | The `diagram` tool: schema, approval tier, result shape, and cached description |
-| `packages/plugin/src/tool-description.md` | The editable description shown to the model with the tool |
-| `packages/plugin/src/guidance.md` | The editable prompt injected before an agent starts |
-| `packages/plugin/src/guidance.ts` | Loading the cached prompt and appending it to the host prompt |
-| `packages/*/test/*.test.mjs` | Deterministic suites, run by `pnpm test` |
-| `packages/plugin/test/*.e2e.mjs` | Scenarios against the real D2 CLI, run by `pnpm test:integration` |
-| `test/fixtures/` | Diagram fixtures shared by every package, and unsafe source under `security/` |
-| `scripts/bundle.mjs` | Builds the single-file extension with esbuild |
-| `scripts/preview.mjs` | Draws one source under every profile, for comparing them by eye |
+| Path                                      | Contents                                                                        |
+| ----------------------------------------- | ------------------------------------------------------------------------------- |
+| `packages/core/src/diagnostics.ts`        | The diagnostic vocabulary and `DiagramSourceError`                              |
+| `packages/core/src/normalize.ts`          | Source normalization and title parsing                                          |
+| `packages/core/src/artifacts.ts`          | The temp store, workspace path safety, and atomic bundle writes                 |
+| `packages/core/src/cache.ts`              | The render cache: its key, and the bounded store on disk                        |
+| `packages/core/src/svg.ts`                | Structural SVG and stylesheet parsing before rasterizing or saving              |
+| `packages/core/src/png.ts`                | The checks on PNG bytes before they are stored or displayed                     |
+| `packages/core/src/terminal.ts`           | Control-character parsing for text that reaches a terminal                      |
+| `packages/core/src/process.ts`            | Child process execution                                                         |
+| `packages/d2/src/render.ts`               | Unicode, SVG, and PNG generation, fallbacks, and transcript limits              |
+| `packages/d2/src/runner.ts`               | D2 discovery, version check, and the isolated render                            |
+| `packages/d2/src/preflight.ts`            | The safe-subset lexer                                                           |
+| `packages/d2/src/profiles.ts`             | What each profile does to a picture: engine, theme, and spacing                 |
+| `packages/d2/src/diagnostics.ts`          | Parsing of D2's errors into the shared vocabulary                               |
+| `packages/d2/src/fonts.ts`                | Recovering the fonts D2 embeds in its SVG, and what they can draw               |
+| `packages/d2/src/raster.ts`               | Drawing the SVG as a PNG with resvg, and the image cache                        |
+| `packages/display/src/`                   | Shared terminal image support plus separate Pi and Oh My Pi renderers           |
+| `packages/plugin/src/index.ts`            | Extension entry point, and the input to the bundle                              |
+| `packages/plugin/src/tools.ts`            | The `diagram` tool: schema, approval tier, result shape, and cached description |
+| `packages/plugin/src/tool-description.md` | The editable description shown to the model with the tool                       |
+| `packages/plugin/src/guidance.md`         | The editable prompt injected before an agent starts                             |
+| `packages/plugin/src/guidance.ts`         | Loading the cached prompt and appending it to the host prompt                   |
+| `packages/*/test/*.test.mjs`              | Deterministic suites, run by `pnpm test`                                        |
+| `packages/plugin/test/*.e2e.mjs`          | Scenarios against the real D2 CLI, run by `pnpm test:integration`               |
+| `test/fixtures/`                          | Diagram fixtures shared by every package, and unsafe source under `security/`   |
+| `scripts/bundle.mjs`                      | Builds the Pi and Oh My Pi bundles                                              |
+| `scripts/preview.mjs`                     | Draws one source under every profile, for comparing them by eye                 |
 
 Each package exports its public API from `src/index.ts`, and `exports` in its `package.json` points
 at the built `dist/index.js`. Tests import their own package through `dist/` and other packages by
@@ -100,19 +99,15 @@ file. The commit step only receives a complete prepared result. An optional SVG 
 leaves usable text intact and adds a note. An explicit SVG save still fails if no safe SVG can be
 produced. An explicit PNG save writes no empty file when rasterization fails.
 
-Pi replaces Unicode with a terminal-width PNG when its tool row expands. Oh My Pi keeps Unicode in
-the chronological tool result and opens the latest PNG in a viewport-fitted fullscreen overlay.
-Explicit image requests use a compact preview in either host.
+Pi switches from Unicode to D2 source when its default tool row expands. It prints the full PNG
+URL in both views and makes it clickable with OSC 8 where supported. OMP 19 replaced the TUI image API.
+The renderer keeps Unicode in the transcript and prints the full `file:///` URL when it has a
+PNG. The terminal decides whether the URL is clickable. Older OMP versions with the legacy
+image API still support the PNG overlay.
 
-The shared display layer turns a private temp-store path into a `file://` URL only when OSC 8 is
-available. Pi links the image it draws. Oh My Pi links the prepared PNG below Unicode so it remains
-available after the transcript settles.
-
-`@earendil-works/pi-tui` has to be the host's copy. The host paints the components built here, and
-the library keeps image placement state in module scope, so two copies mean an image can reserve
-its rows and draw nothing. `tuiSpecifier` resolves the real host entry point first, so an
-executable symlink still leads to the host package. The static bare fallback lets OMP remap the
-legacy package name to its in-process compatibility module.
+Each host bundle names only its own TUI package. `tuiSpecifier` resolves from the real host entry
+point first so the renderer shares the host's image state. The literal import lets a compiled
+host supply its embedded TUI package.
 
 The async extension factory resolves the host's TUI before the session starts. Every call prepares
 all three representations. Unsupported terminals keep Unicode and report the image limitation only
@@ -122,12 +117,9 @@ In a terminal the model gets a summary line and the diagram travels in `details`
 JSON modes return Unicode in `content`. `renderCall` draws the waiting row from the arguments and
 leaves the source out.
 
-`packages/plugin/package.json` points both `pi.extensions` and `omp.extensions` at
-`dist/extension.js`. The root `package.json` carries the same keys with the path
-`packages/plugin/dist/extension.js`, for a host that installs the repository from git or a local
-path. The root `prepare` script builds on every `pnpm install`, so such a checkout has its bundle
-as soon as dependencies are installed. The bundle ships with a source map, so a stack trace names
-the TypeScript source.
+The package and workspace manifests point Pi at `dist/extension.js` and Oh My Pi at
+`dist/extension-omp.js` under `packages/plugin`. The root `prepare` script builds both bundles
+when `pnpm install` runs. Both bundles ship with source maps.
 
 The tool description lives in `packages/plugin/src/tool-description.md`. `primeDiagramDescription` reads it once
 before the tool is registered. It owns D2 syntax, limits, and profile and shape selection. The
@@ -166,13 +158,14 @@ working copy:
 ```bash
 pnpm build
 pi -ne -e ./packages/plugin/dist/extension.js
-omp --no-extensions -e ./packages/plugin/dist/extension.js
+omp --no-extensions -e ./packages/plugin/dist/extension-omp.js
 ```
 
 Run `pnpm build` again after editing, because the hosts load the bundle.
 
-Run a diagram. In Pi, press `Ctrl+O` to replace Unicode in the tool row. In OMP, verify chronological
-Unicode, then open and close the latest diagram's fitted PNG overlay with `Ctrl+O`.
+Run a diagram with the `architecture` profile. In Pi and OMP 19, check that the Unicode diagram
+has a PNG file URL beneath it. In Pi, expand the row to see its D2 source. In OMP 19, press `Ctrl+O` to
+show the latest D2 definition above the editor, then press it again to hide it.
 
 Or install the working copy:
 

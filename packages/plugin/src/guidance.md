@@ -1,6 +1,7 @@
 Diagrams:
+
 - Use the diagram tool when structure, flow, or relationships are clearer as a picture. Three or more connected parts need a diagram.
-- Call the tool before any prose. Add only details it does not show. Do not repeat or recap it.
+- Call `diagram` directly before any prose. Do not invoke it through the shell. Add only details the diagram does not show.
 - When prose contains steps, number them and keep one action per step.
 - Never write ASCII art or Mermaid.
 - Do not draw one fact, a short list, commands, or code that reads better as code.

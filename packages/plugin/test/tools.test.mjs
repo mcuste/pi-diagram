@@ -315,7 +315,6 @@ test("the collapsed default stays Unicode where images are supported", async () 
       .join("\n");
     assert.match(drawn, /┌/);
     assert.equal(drawn.includes("\x1b_G"), false);
-    assert.match(drawn, /Ctrl\+O: view PNG/);
   });
 });
 
@@ -397,7 +396,7 @@ test("the diagram is in the content when the host has to print it", async () => 
   }
 });
 
-test("Ctrl+O replaces Unicode with the PNG zoom and adds details", async () => {
+test("Ctrl+O replaces the default Unicode diagram with its D2 definition", async () => {
   const { primeDisplay } = await import("@mcuste/pi-diagram-display");
   await primeDisplay();
   const tool = registerWithRasterizer();
@@ -410,19 +409,14 @@ test("Ctrl+O replaces Unicode with the PNG zoom and adds details", async () => {
       .join("\n");
     assert.match(collapsed, /┌/);
     assert.equal(collapsed.includes("\x1b_G"), false);
-    assert.match(collapsed, /Ctrl\+O: view PNG/);
     assert.doesNotMatch(collapsed, /a -> b/);
 
     const expanded = tool
       .renderResult(result, { expanded: true }, theme, context)
       .render(120)
       .join("\n");
-    assert.ok(expanded.includes("\x1b_G"), expanded);
-    assert.match(expanded, /Ctrl\+O: show Unicode/);
-    assert.match(
-      expanded,
-      /Default view Unicode; shown as an image, profile explain, D2 v0\.8\.1-HEAD/,
-    );
+    assert.equal(expanded.includes("┌"), false);
+    assert.equal(expanded.includes("\x1b_G"), false);
     assert.match(expanded, /a -> b/);
   });
 });
@@ -486,7 +480,7 @@ test("expanded tall PNGs fill the terminal width", async () => {
   const tool = register(createRenderer(), createRasterizer({ heightPx: 2400 }));
 
   await withCapabilities({ images: "kitty" }, async () => {
-    const result = await drawInTui(tool, { source: "a -> b" });
+    const result = await drawInTui(tool, { source: "a -> b", render: "image" });
     const expanded = tool
       .renderResult(result, { expanded: true }, theme, { showImages: true, state: {} })
       .render(120)
@@ -649,11 +643,11 @@ test("OMP opens the most recent diagram overlay", async () => {
   });
 });
 
-test("unsupported terminals report the PNG limitation only after Ctrl+O", async () => {
+test("explicit image requests report unsupported inline images", async () => {
   const { primeDisplay } = await import("@mcuste/pi-diagram-display");
   await primeDisplay();
   const tool = registerWithRasterizer();
-  const result = await drawInTui(tool, { source: "a -> b" });
+  const result = await drawInTui(tool, { source: "a -> b", render: "image" });
   assert.ok(result.details.image);
   assert.equal(result.details.notes, undefined);
 
@@ -664,14 +658,14 @@ test("unsupported terminals report the PNG limitation only after Ctrl+O", async 
       .render(120)
       .join("\n");
     assert.match(collapsed, /┌/);
-    assert.doesNotMatch(collapsed, /cannot display inline images/);
+    assert.match(collapsed, /cannot display inline images/);
 
     const expanded = tool
       .renderResult(result, { expanded: true }, theme, context)
       .render(120)
       .join("\n");
     assert.match(expanded, /┌/);
-    assert.doesNotMatch(expanded, /\.png/);
+    assert.match(expanded, /file:\/\/\/.*\.png/);
     assert.match(expanded, /This terminal cannot display inline images\./);
   });
 
@@ -687,7 +681,6 @@ test("unsupported terminals report the PNG limitation only after Ctrl+O", async 
 test("the drawn diagram links to its file, so a click opens it for zooming", async () => {
   const { primeDisplay } = await import("@mcuste/pi-diagram-display");
   const { pathToFileURL } = await import("node:url");
-  const { basename } = await import("node:path");
   await primeDisplay();
   const tool = registerWithRasterizer();
   const context = { showImages: true, state: {} };
@@ -695,26 +688,22 @@ test("the drawn diagram links to its file, so a click opens it for zooming", asy
   await withCapabilities({ images: "kitty", hyperlinks: true }, async () => {
     const titled = await drawInTui(tool, { source: "a -> b", title: "Request path" });
     const url = pathToFileURL(titled.details.image.path).href;
-    const drawn = tool.renderResult(titled, { expanded: true }, theme, context).render(120);
-    assert.ok(
-      drawn.some((row) => row.includes(`\x1b]8;;${url}`) && row.includes("Request path")),
-      "the title is the link",
-    );
-
-    // Untitled diagrams link their file name.
-    const untitled = await drawInTui(tool, { source: "a -> c" });
-    const rows = tool
-      .renderResult(untitled, { expanded: true }, theme, { showImages: true, state: {} })
-      .render(120);
-    const name = basename(untitled.details.image.path);
-    assert.ok(
-      rows.some((row) => row.includes(name) && row.includes("\x1b]8;;")),
-      "the file name is the link",
-    );
+    for (const expanded of [false, true]) {
+      const rows = tool.renderResult(titled, { expanded }, theme, context).render(36);
+      const prefix = `\x1b]8;;${url}\x1b\\`;
+      const suffix = "\x1b]8;;\x1b\\";
+      const labels = rows
+        .filter((row) => row.startsWith(prefix))
+        .map((row) => {
+          assert.ok(row.endsWith(suffix));
+          return row.slice(prefix.length, -suffix.length);
+        });
+      assert.equal(labels.join(""), url);
+    }
   });
 });
 
-test("a terminal that cannot make links gets neither a link nor a file name", async () => {
+test("a terminal without hyperlink support still shows the PNG URL", async () => {
   const { primeDisplay } = await import("@mcuste/pi-diagram-display");
   await primeDisplay();
   const tool = registerWithRasterizer();
@@ -726,6 +715,6 @@ test("a terminal that cannot make links gets neither a link nor a file name", as
       .render(120)
       .join("\n");
     assert.equal(drawn.includes("\x1b]8;"), false);
-    assert.equal(drawn.includes(".png"), false);
+    assert.match(drawn, /file:\/\/\/.*\.png/);
   });
 });

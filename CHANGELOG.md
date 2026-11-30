@@ -4,6 +4,22 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Oh My Pi 19 loads the diagram tool again. Its TUI API changed, so the extension now shows
+  Unicode and prints the full PNG file URL instead of displaying the PNG inline.
+- OMP offers `diagram` as a direct tool call so its header does not echo the D2 command.
+- In OMP 19, `Ctrl+O` shows or hides the latest diagram's D2 source without taking focus from the editor.
+
+### Changed
+
+- In Pi's default view, `Ctrl+O` now switches between the Unicode diagram and its D2 definition
+  instead of zooming the PNG. Both views show the full PNG file URL when available. The URL is
+  clickable in terminals that support hyperlinks and copyable elsewhere. Explicit image requests
+  still support inline preview and zoom.
+
 ## [0.6.3] - 2026-09-22
 
 ### Fixed
