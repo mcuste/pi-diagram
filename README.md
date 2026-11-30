@@ -135,6 +135,9 @@ to what the picture does not show, and never hand-write ASCII art or Mermaid. Th
 model to check C4, sequence, class, data, dependency, or tree before drawing a generic flow. The
 tool description contains the detailed profile and shape rules.
 
+When available, the current pane width guides the model's layout and label choices. D2 output
+can still exceed that width.
+
 The result is fewer walls of text: an answer about how parts connect arrives as a picture with a
 few lines around it. The block is appended to whatever the host built, is added once, and is left
 out when the `diagram` tool is not active.

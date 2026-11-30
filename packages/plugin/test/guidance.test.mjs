@@ -38,6 +38,16 @@ test("Oh My Pi gets the guidance as one more block", () => {
   assert.deepEqual(result.systemPrompt, ["base", "tools", DIAGRAM_GUIDANCE]);
 });
 
+test("both hosts get the current pane width before the model writes D2", () => {
+  for (const prompt of [PI_PROMPT, ["base", "tools"]]) {
+    for (const width of [42, 132]) {
+      const { systemPrompt } = withGuidance({ systemPrompt: prompt }, width);
+      assert.ok(systemPrompt.toString().includes(`${width} columns`));
+      assert.equal(withGuidance({ systemPrompt }, width), undefined);
+    }
+  }
+});
+
 test("a prompt that already carries the guidance is left alone", () => {
   assert.equal(withGuidance({ systemPrompt: `${PI_PROMPT}\n\n${DIAGRAM_GUIDANCE}` }), undefined);
   assert.equal(withGuidance({ systemPrompt: ["base", DIAGRAM_GUIDANCE] }), undefined);
