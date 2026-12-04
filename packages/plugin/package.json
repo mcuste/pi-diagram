@@ -65,7 +65,7 @@
     "@mcuste/pi-diagram-core": "workspace:*",
     "@mcuste/pi-diagram-d2": "workspace:*",
     "@mcuste/pi-diagram-display": "workspace:*",
-    "@earendil-works/pi-tui": "1.6.0",
+    "@earendil-works/pi-tui": "1.7.0",
     "typebox": "^1.4.7"
   },
   "pi": {
