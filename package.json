@@ -35,10 +35,10 @@
     "test:integration": "pnpm build && pnpm -r test:integration"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.8",
+    "@biomejs/biome": "2.6.9",
     "@types/node": "^26.6.11",
     "esbuild": "0.28.2",
-    "knip": "6.48.0",
+    "knip": "6.49.0",
     "publint": "0.3.25",
     "typescript": "^7.0.2"
   },
