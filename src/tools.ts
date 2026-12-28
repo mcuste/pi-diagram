@@ -7,11 +7,12 @@ import type { Component, DiagramCallView, DisplayTheme } from "./display/contrac
 import { renderOmpResult } from "./display/omp.js";
 import { piDisplay } from "./display/pi.js";
 import { DiagramPreview } from "./display/preview.js";
-import { primeDisplay } from "./display/shared.js";
+import { primeDisplay, readPng } from "./display/shared.js";
 import { ResvgRasterizer, type SvgRasterizer } from "./raster.js";
 import { renderDiagram } from "./render.js";
 import { removeTerminalControls } from "./terminal.js";
 import { approvalDetails, approvalFor } from "./tool/approval.js";
+import { type PiImageHooks, registerPiImages } from "./tool/pi-images.js";
 import { contentFor, type DiagramToolDetails, detailsFor, displayView } from "./tool/presenter.js";
 import {
   DiagramParameters,
@@ -39,14 +40,20 @@ interface TextContent {
   readonly text: string;
 }
 
+interface ImageContent {
+  readonly type: "image";
+  readonly mimeType: "image/png";
+  readonly data: string;
+}
+
 interface ToolResult<TDetails> {
-  readonly content: readonly TextContent[];
+  readonly content: readonly (TextContent | ImageContent)[];
   readonly details: TDetails;
 }
 
 interface ToolContext {
   readonly cwd: string;
-  /** Pi identifies TUI mode directly; OMP exposes the same fact as `hasUI`. */
+  readonly sessionManager?: { readonly buildSessionProjection?: unknown };
   readonly mode?: "tui" | "rpc" | "json" | "print";
   readonly hasUI?: boolean;
   readonly ui?: {
@@ -85,7 +92,7 @@ interface ToolDefinition<TParameters extends TSchema, TDetails> {
   ) => Component;
   /** Throwing here is the host's signal to render the result its own way. */
   readonly renderResult?: (
-    result: { readonly content: readonly TextContent[]; readonly details: TDetails },
+    result: ToolResult<TDetails>,
     options: { readonly expanded: boolean; readonly isPartial: boolean },
     theme: DisplayTheme,
     context?: unknown,
@@ -99,7 +106,7 @@ interface ToolDefinition<TParameters extends TSchema, TDetails> {
   ): Promise<ToolResult<TDetails>>;
 }
 
-export interface DiagramExtensionApi {
+export interface DiagramExtensionApi extends PiImageHooks {
   registerTool<TParameters extends TSchema, TDetails>(
     definition: ToolDefinition<TParameters, TDetails>,
   ): void;
@@ -142,6 +149,7 @@ export function registerDiagramTools(
   const rasterizer = dependencies.rasterizer ?? new ResvgRasterizer();
   const display = primeDisplay();
   const preview = new DiagramPreview();
+  const piImages = registerPiImages(pi);
 
   pi.registerTool<typeof DiagramParameters, DiagramToolDetails>({
     name: "diagram",
@@ -190,10 +198,25 @@ export function registerDiagramTools(
       if (hasTui && (context.mode === "tui" || context.mode === undefined)) {
         await preview.update(context, displayView(details));
       }
-      return {
-        content: [{ type: "text", text: contentFor(rendering, drawnHere) }],
-        details,
-      };
+      const attach =
+        piImages &&
+        typeof context.sessionManager?.buildSessionProjection === "function" &&
+        (context.mode === "rpc" || context.mode === "json" || context.mode === "print") &&
+        (details.requested === "auto" || details.requested === "image") &&
+        rendering.image;
+      const content: (TextContent | ImageContent)[] = [
+        {
+          type: "text",
+          text: contentFor(rendering, drawnHere, !!attach && details.requested === "image"),
+        },
+      ];
+      if (attach)
+        content.push({
+          type: "image",
+          mimeType: "image/png",
+          data: readPng(attach).toString("base64"),
+        });
+      return { content, details };
     },
     renderResult(result, options, theme, context) {
       const details = result.details;

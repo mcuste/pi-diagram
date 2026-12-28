@@ -29,7 +29,7 @@ const DRAWN: Readonly<Record<DisplayedAs, string>> = {
 };
 
 /** Prevents the model from redrawing a diagram omitted from its context. */
-export function contentFor(result: DiagramResult, drawnHere: boolean): string {
+export function contentFor(result: DiagramResult, drawnHere: boolean, imageOnly = false): string {
   const paths = result.saved.map((artifact) => artifact.path).join(", ");
   const saved =
     result.saved.length === 0
@@ -37,7 +37,11 @@ export function contentFor(result: DiagramResult, drawnHere: boolean): string {
       : result.saved[0]?.location === "workspace"
         ? `saved in the repository: ${paths}`
         : `saved outside the repository: ${paths}`;
-  const blocks = drawnHere ? [summaryFor(result)] : [result.title, result.display.content];
+  const blocks = drawnHere
+    ? [summaryFor(result)]
+    : imageOnly
+      ? [result.title ?? "Diagram"]
+      : [result.title, result.display.content];
   return [...blocks, saved, ...result.notes.map((note) => `note: ${note}`)]
     .filter((block): block is string => Boolean(block))
     .join("\n\n");

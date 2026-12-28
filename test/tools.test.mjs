@@ -19,10 +19,11 @@ const TOOL_DESCRIPTION = (
 
 await primeDiagramDescription();
 
-function register(renderer, rasterizer) {
+function register(renderer, rasterizer, on) {
   const tools = new Map();
   registerDiagramTools(
     {
+      on,
       registerTool(definition) {
         tools.set(definition.name, definition);
       },
@@ -388,6 +389,76 @@ test("the diagram is in the content when the host has to print it", async () => 
     });
     assert.match(result.content[0].text, /┌/, String(mode));
   }
+});
+
+test("Pi serves PNGs to clients and edits only the matching projected tool results", async () => {
+  const hooks = new Map();
+  const tool = register(createRenderer(), createRasterizer(), (name, handler) => {
+    hooks.set(name, handler);
+    return () => hooks.delete(name);
+  });
+  const sessionManager = {
+    buildSessionProjection() {
+      throw new Error("Pi owns projection");
+    },
+  };
+  const draw = (mode, render, manager = sessionManager) =>
+    tool.execute("call", { source: "a -> b", render }, undefined, undefined, {
+      cwd: process.cwd(),
+      mode,
+      sessionManager: manager,
+    });
+  const results = [];
+  for (const mode of ["rpc", "json", "print"]) {
+    for (const render of [undefined, "image", "unicode", "source"]) {
+      const result = await draw(mode, render);
+      if (render === "unicode" || render === "source") {
+        assert.deepEqual(
+          result.content.map((block) => block.type),
+          ["text"],
+        );
+        assert.equal(result.content[0].text, render === "source" ? "a -> b" : UNICODE_DIAGRAM);
+        continue;
+      }
+      assert.equal(result.content[0].text.includes(UNICODE_DIAGRAM), render !== "image");
+      assert.deepEqual(result.content[1], {
+        type: "image",
+        mimeType: "image/png",
+        data: await readFile(result.details.image.path, "base64"),
+      });
+      results.push({ ...result, role: "toolResult", toolName: "diagram" });
+    }
+  }
+  for (const result of [await draw("tui"), await draw("rpc", "auto", {}), await draw(undefined)]) {
+    assert.deepEqual(
+      result.content.map((block) => block.type),
+      ["text"],
+    );
+  }
+  const other = { ...results[0], toolName: "read" };
+  const prior = { type: "custom", customType: "other" };
+  const messages = [results[0], other, results[1], results[2]];
+  const contextEntries = messages.map((message, id) => ({
+    sourceEntry: { id: String(id) },
+    messages: [message],
+  }));
+  const { entries } = hooks.get("turn_end")({
+    entries: [prior],
+    toolResultEntryIds: ["2", "1", "0"],
+    context: { contextEntries },
+  });
+  assert.deepEqual(entries, [
+    prior,
+    ...["0", "2"].map((targetId) => ({
+      type: "context_edit",
+      targetId,
+      replacement: { content: [messages[targetId].content[0]] },
+    })),
+  ]);
+  const recovered = hooks.get("context")({ messages });
+  assert.equal(recovered.messages[0].content.length, 1);
+  assert.equal(recovered.messages[1], other);
+  assert.equal(messages[0].content[1].type, "image");
 });
 
 test("Ctrl+O replaces Unicode with the PNG zoom and adds details", async () => {

@@ -88,9 +88,9 @@ The async extension factory resolves the host's TUI before the session starts. E
 all three representations. Unsupported terminals keep Unicode and report the image limitation only
 when the user invokes the image view.
 
-In a terminal the model gets a summary line and the diagram travels in `details`. Print, RPC, and
-JSON modes return Unicode in `content`. `renderCall` draws the waiting row from the arguments and
-leaves the source out.
+In a terminal the model gets a summary line and the diagram travels in `details`. In non-TUI
+Pi sessions, `src/tool/pi-images.ts` uses `turn_end` to exclude PNG blocks from future requests.
+The `context` hook also filters results if a session stopped before the edit was stored.
 
 Pi loads TypeScript through [jiti](https://github.com/unjs/jiti) and Oh My Pi runs it natively, so
 `package.json` points both `pi.extensions` and `omp.extensions` at `src/index.ts` and no build step

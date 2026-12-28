@@ -108,7 +108,7 @@ ADR-011 rules out. The image is drawn locally instead, from the SVG this tool al
 | Fonts from the diagram | The faces D2 embedded in the SVG are rebuilt as font files in a fresh temporary directory. Every offset and decompressed length is bounded before it is used. |
 | Bounded canvas | Both dimensions and the total area are bounded to 1600 by 2400 pixels. An impossible aspect ratio is refused before drawing. |
 | Checked output | The bytes have to be a PNG with a valid signature, chunk structure and checksums, IHDR, IDAT, final IEND, safe dimensions, and the size that was asked for. The temp-store bytes are parsed again before display. A silently ignored option cannot reach the terminal as a broken image. |
-| Out of the model's context | The PNG goes to the temp store and is read back when the row is displayed. Its bytes never enter the tool result the model reads. |
+| Model context | Terminal results contain no PNG bytes. In non-TUI Pi sessions, raw history can include PNGs. Pi applies a text-only context edit at turn end. Keep the extension enabled when resuming an interrupted turn that may lack its edit. |
 | Kept between sessions | The image is also held in the render cache, in a private directory outside the repository, and dropped after a week. |
 | Out of the repository | Only `formats: ["png"]` with `save.dir` writes one into the workspace, through the same path checks as any other artifact. |
 | Never sent blind | A terminal with no image protocol is not sent an image, and none is drawn for it. |

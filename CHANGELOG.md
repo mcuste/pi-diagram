@@ -9,6 +9,8 @@ All notable changes to this project are documented in this file. The format foll
 ### Changed
 
 - Pi and Oh My Pi show a PNG link beside Unicode diagrams. Press `Ctrl+O` to preview the latest PNG.
+- Pi clients receive PNGs alongside Unicode outside the TUI. Pi keeps the image in raw history and excludes it from subsequent model requests ([#14](https://github.com/mcuste/pi-diagram/issues/14)).
+  Oh My Pi RPC and JSON clients still receive text only. PNG delivery requires [OMP #24849](https://github.com/can1357/oh-my-pi/issues/24849).
 
 ### Fixed
 

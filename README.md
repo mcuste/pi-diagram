@@ -186,8 +186,8 @@ Per-call overrides remain available when the user requests another method:
 - `render: "unicode"` keeps Unicode in both hosts.
 - `render: "source"` shows the D2 source.
 
-The PNG never enters the model's context. It is written to a private temporary directory and read
-only by the display renderer.
+In the terminal, the display reads the PNG from a private temporary directory. The tool result
+contains no image block.
 
 On terminals with OSC 8 support, both hosts show an `Open PNG` link below the Unicode diagram.
 Use it to open that diagram even after newer diagrams appear.
@@ -202,8 +202,19 @@ machine and produce a note.
 
 In a terminal this extension draws the row, so the model reads one line: `Drew "Request path". It
 is on the user's screen, so it is not repeated here.` Saved paths and generation notes come with
-it, so a conversation full of diagrams costs about what a conversation of text costs. Print, RPC,
-and JSON modes have no row to draw, so there the Unicode diagram is the result text.
+it, so a conversation full of diagrams costs about what a conversation of text costs.
+
+Pi 0.87.0 and later support persistent context edits. In RPC, JSON and print modes, `auto`
+returns Unicode and a PNG image block when available. `image` returns a title and the PNG.
+`unicode` and `source` opt out. Plain print mode only prints the final answer.
+
+Pi keeps the image in raw history (`get_entries`), which increases session size. At `turn_end`
+the extension replaces the result with text for future model requests and `get_messages`.
+Clients rebuilding the display should read raw entries. Older Pi versions return text only.
+
+Oh My Pi still returns text only to RPC and JSON clients. To send PNGs to clients without
+including them in model requests, OMP needs support for
+[separate client and model tool results](https://github.com/can1357/oh-my-pi/issues/24849).
 
 
 ## Where files go
