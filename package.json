@@ -97,7 +97,8 @@
   },
   "dependencies": {
     "@resvg/resvg-js": "^2.6.2",
-    "@xmldom/xmldom": "^0.9.12"
+    "@xmldom/xmldom": "^0.9.12",
+    "woff2-codec": "^0.3.2"
   },
   "peerDependenciesMeta": {
     "@earendil-works/pi-tui": {

@@ -14,6 +14,7 @@ const SAFE_ELEMENTS: ReadonlySet<string> = new Set([
   "style",
   "svg",
   "text",
+  "use",
 ]);
 const SAFE_AT_RULES: ReadonlySet<string> = new Set(["font-face", "media"]);
 const UNSAFE_CSS_IDENTIFIERS: ReadonlySet<string> = new Set([
@@ -23,7 +24,7 @@ const UNSAFE_CSS_IDENTIFIERS: ReadonlySet<string> = new Set([
   "-moz-binding",
 ]);
 const LOCAL_REFERENCE = /^url\(\s*#[A-Za-z_][-A-Za-z0-9_.:]*\s*\)$/iu;
-const EMBEDDED_FONT = /^data:application\/font-woff;base64,[A-Za-z0-9+/=]+$/u;
+const EMBEDDED_FONT = /^data:(?:application\/font-woff|font\/woff2);base64,[A-Za-z0-9+/=]+$/u;
 
 export class SvgOutputError extends Error {
   constructor(message: string) {
@@ -92,10 +93,29 @@ function parseElement(element: Element): void {
     throw new SvgOutputError(`D2 SVG contains unsupported element <${element.tagName}>.`);
   }
 
+  if (name === "use") {
+    const href = element.getAttribute("href");
+    if (
+      element.parentNode?.nodeName !== "pattern" ||
+      !href ||
+      !/^#[A-Za-z_][-A-Za-z0-9_.:]*$/u.test(href) ||
+      element.ownerDocument?.getElementById(href.slice(1))?.tagName !== "path"
+    ) {
+      throw new SvgOutputError("D2 sketch patterns can only reuse a local path.");
+    }
+  }
+
   for (let index = 0; index < element.attributes.length; index += 1) {
     const attribute = element.attributes.item(index);
     if (attribute !== null) {
-      parseAttribute(attribute.name, attribute.value);
+      if (
+        name === "use" &&
+        (attribute.name === "href" || attribute.name === "xlink:href") &&
+        attribute.value === element.getAttribute("href")
+      ) {
+        continue;
+      }
+      parseAttribute(attribute.localName ?? attribute.name, attribute.value);
     }
   }
 
@@ -121,7 +141,7 @@ function parseAttribute(name: string, value: string): void {
   const normalized = name.toLowerCase();
   if (
     normalized.startsWith("on") ||
-    ["action", "data", "href", "src", "xlink:href"].includes(normalized)
+    ["action", "base", "data", "href", "src"].includes(normalized)
   ) {
     throw new SvgOutputError(`D2 SVG contains unsafe attribute ${name}.`);
   }

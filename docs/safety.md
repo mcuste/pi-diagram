@@ -68,9 +68,9 @@ D2 exiting zero is not taken as proof the output is usable. Before anything is d
 - Unicode output contains box-drawing characters, so a text-only answer is not mistaken for a
   diagram.
 - Terminal text rejects every control character except diagram line feeds.
-- SVG is parsed as XML. Only static D2 elements, local references, and embedded WOFF font URLs are
-  accepted. Event handlers, active elements, external URLs, unsafe CSS rules, and prototype-key
-  lookalikes are refused.
+- SVG accepts only static D2 elements, local references, and embedded WOFF or WOFF2 fonts.
+  The parser rejects event handlers, active elements, external URLs, unsafe CSS rules, and
+  prototype-key lookalikes.
 
 ## Writing files
 
@@ -93,8 +93,8 @@ file name come from the model, so both are parsed before anything touches the di
 | Visible before approval | The approval prompt lists the exact paths, and any `save` field uses the `write` tier. |
 
 Saved SVG is parsed before it is written. D2's own documentation calls exported SVG web content,
-so active elements, event attributes, `href`, external CSS URLs, and unsafe CSS rules are refused.
-Real output contains only static SVG, embedded WOFF fonts, injected CSS, and namespace URIs.
+so the parser rejects active elements, event attributes, external CSS URLs, and unsafe CSS rules.
+Only sketch patterns can use `href` or `xlink:href`, and only to reuse a path in the same SVG.
 
 ## Drawing the image
 

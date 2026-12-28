@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Restore SVG and PNG output with D2 versions that embed WOFF2 fonts or reuse sketch paths.
+
 ## [0.5.1] - 2026-08-26
 
 ### Added

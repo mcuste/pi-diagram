@@ -310,10 +310,10 @@ async function resvgVersion(): Promise<string | undefined> {
 async function draw(svg: RenderedSvg, signal: AbortSignal | undefined): Promise<RasterImage> {
   throwIfCancelled(signal, "Drawing the diagram");
   const { Resvg } = await load();
-  const fonts = parseEmbeddedFonts(svg);
-  const missing = missingCodePoints(fonts, textCodePoints(svg));
   const directory = await mkdtemp(join(tmpdir(), "pi-diagram-fonts-"));
   try {
+    const fonts = await parseEmbeddedFonts(svg);
+    const missing = missingCodePoints(fonts, textCodePoints(svg));
     const fontFiles = await writeFonts(directory, fonts);
     throwIfCancelled(signal, "Drawing the diagram");
     const font = {

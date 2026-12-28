@@ -14,6 +14,9 @@ importers:
       '@xmldom/xmldom':
         specifier: ^0.9.12
         version: 0.9.12
+      woff2-codec:
+        specifier: ^0.3.2
+        version: 0.3.2
     devDependencies:
       '@biomejs/biome':
         specifier: 2.5.9
@@ -667,6 +670,14 @@ packages:
     resolution: {integrity: sha512-3hu+tD8YzSLGuFYtPRb48vdhKMi0KQV5sn+uWr8+7dMEq/2G/dtLrdDinkLjqq5TIbIBjYJ4Ax/n3YiaW7QM8A==}
     engines: {node: 20 || >=22}
 
+  web-font-codecs-core@0.3.2:
+    resolution: {integrity: sha512-3wE9qh4GXdbBj0h5HUbIkipLDF6x2qKaDwpKP2O7NchUkUcFZFAZup06zC4XevGLlQlsnOmrDH2RuU3DcRFCPA==}
+    engines: {node: '>=24'}
+
+  woff2-codec@0.3.2:
+    resolution: {integrity: sha512-2+sJrLzxOtfF4l55imlBVXKu7T06hA9EbFqCs9A6Pi1Px3S/352N4E9sj7kZQG3LU572mt8NrtvaJtAJLE2ZIg==}
+    engines: {node: '>=24'}
+
   yaml@2.9.0:
     resolution: {integrity: sha512-2AvhNX3mb8zd6Zy7INTtSpl1F15HW6Wnqj0srWlkKLcpYl/gMIMJiyuGq2KeI2YFxUPjdlB+3Lc10seMLtL4cA==}
     engines: {node: '>= 14.6'}
@@ -1135,6 +1146,12 @@ snapshots:
   undici-types@8.3.0: {}
 
   walk-up-path@4.0.0: {}
+
+  web-font-codecs-core@0.3.2: {}
+
+  woff2-codec@0.3.2:
+    dependencies:
+      web-font-codecs-core: 0.3.2
 
   yaml@2.9.0: {}
 

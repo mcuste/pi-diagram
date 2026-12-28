@@ -107,8 +107,9 @@ test("a canvas with no area is refused rather than drawn", () => {
   }
 });
 
-test("the fonts the SVG carries come back as usable font files", () => {
-  const fonts = parseEmbeddedFonts(svgWith([{ family: "d2-1-font-regular", woff: face("api") }]));
+test("the fonts the SVG carries come back as usable font files", async () => {
+  const svg = svgWith([{ family: "d2-1-font-regular", woff: face("api") }]);
+  const fonts = await parseEmbeddedFonts(svg);
   assert.equal(fonts.length, 1);
   assert.equal(fonts[0].family, "d2-1-font-regular");
   // Rebuilt as sfnt, which is what a font rasterizer reads.
@@ -119,15 +120,15 @@ test("the fonts the SVG carries come back as usable font files", () => {
   );
 });
 
-test("a face that cannot be rebuilt is left out rather than guessed at", () => {
+test("a face that cannot be rebuilt is left out rather than guessed at", async () => {
   const damaged = face("api");
   damaged.writeUInt16BE(999, 12);
-  assert.deepEqual(parseEmbeddedFonts(svgWith([{ family: "broken", woff: damaged }])), []);
+  assert.deepEqual(await parseEmbeddedFonts(svgWith([{ family: "broken", woff: damaged }])), []);
 });
 
-test("characters no embedded face can draw are reported", () => {
+test("characters no embedded face can draw are reported", async () => {
   const svg = svgWith([{ family: "d2-1-font-regular", woff: face("api") }], "api 注文");
-  const fonts = parseEmbeddedFonts(svg);
+  const fonts = await parseEmbeddedFonts(svg);
   const missing = missingCodePoints(fonts, textCodePoints(svg));
   assert.deepEqual(
     missing.map((code) => String.fromCodePoint(code)),
@@ -135,9 +136,9 @@ test("characters no embedded face can draw are reported", () => {
   );
 });
 
-test("a fully covered diagram reports nothing missing", () => {
+test("a fully covered diagram reports nothing missing", async () => {
   const svg = svgWith([{ family: "d2-1-font-regular", woff: face("api") }], "api");
-  assert.deepEqual(missingCodePoints(parseEmbeddedFonts(svg), textCodePoints(svg)), []);
+  assert.deepEqual(missingCodePoints(await parseEmbeddedFonts(svg), textCodePoints(svg)), []);
 });
 
 test("text is read from the elements that draw it, with entities decoded", () => {
@@ -155,22 +156,26 @@ test("with no faces at all every character counts as missing", () => {
   assert.deepEqual(missingCodePoints([], textCodePoints(svg)).length, 2);
 });
 
-test("a compressed face is decompressed, the way D2 embeds one", () => {
+test("a compressed face is decompressed, the way D2 embeds one", async () => {
   const svg = svgWith([{ family: "d2-1-font-bold", woff: face("abc", { compress: true }) }], "abc");
-  assert.deepEqual(missingCodePoints(parseEmbeddedFonts(svg), textCodePoints(svg)), []);
+  assert.deepEqual(missingCodePoints(await parseEmbeddedFonts(svg), textCodePoints(svg)), []);
 });
 
-test("a face declaring more tables than it holds is left out", () => {
+test("a face declaring more tables than it holds is left out", async () => {
   const lying = face("abc");
   lying.writeUInt32BE(0xffff_ffff, 44 + 8);
-  assert.deepEqual(parseEmbeddedFonts(svgWith([{ family: "lying", woff: lying }])), []);
+  assert.deepEqual(await parseEmbeddedFonts(svgWith([{ family: "lying", woff: lying }])), []);
 });
 
-test("something that is not a font is left out", () => {
+test("something that is not a font is left out", async () => {
   const svg = `<svg><style>@font-face { font-family: fake; src: url("data:application/font-woff;base64,${Buffer.from(
     "not a font at all, just some bytes pretending to be one",
   ).toString("base64")}"); }</style><text>a</text></svg>`;
-  assert.deepEqual(parseEmbeddedFonts(svg), []);
+  assert.deepEqual(await parseEmbeddedFonts(svg), []);
+  assert.deepEqual(
+    await parseEmbeddedFonts(svg.replace("application/font-woff", "font/woff2")),
+    [],
+  );
 });
 
 test("a stored image comes back with the sizes it was drawn at", () => {

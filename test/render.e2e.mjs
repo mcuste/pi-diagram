@@ -156,6 +156,19 @@ test("the tool the hosts load renders through the real CLI", async () => {
   assert.equal(result.details.renderedAs, "unicode");
 });
 
+test("the tool draws a labeled edge with D2's embedded fonts", async () => {
+  const diagram = await tool();
+  const result = await diagram.execute(
+    "embedded-font",
+    { source: "direction: right\na -> b: x", title: "t" },
+    undefined,
+    undefined,
+    { mode: "print", cwd: process.cwd() },
+  );
+  assert.ok(result.details.image, result.details.notes?.join("\n"));
+  assert.deepEqual(result.details.notes ?? [], []);
+});
+
 test("the real CLI formats the source before it is checked in", async () => {
   const root = await mkdtemp(join(tmpdir(), "pi-diagram-e2e-"));
   try {
