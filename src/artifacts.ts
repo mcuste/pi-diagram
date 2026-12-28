@@ -15,7 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { DiagramSourceError, describeInvalidValue } from "./d2/diagnostics.js";
-import { parseSourceHash } from "./d2/source.js";
+import { parseSourceHash, type SourceHash } from "./d2/source.js";
 import { throwIfCancelled } from "./process.js";
 import { describeCodePoint, findTerminalControl, safeErrorMessage } from "./terminal.js";
 
@@ -243,7 +243,7 @@ function parseBasename(
 export interface ArtifactIdentity {
   readonly title: string | undefined;
   /** Hash of the normalized source, used to name a temporary file with no title. */
-  readonly hash: unknown;
+  readonly hash: SourceHash;
 }
 export interface ArtifactAsk {
   /** Which artifacts to produce. They land in the temp store either way. */
@@ -265,6 +265,19 @@ export function parseArtifactNames(
   return {
     directory: save?.directory,
     basename: parseBasename(save?.basename, identity.title, fallback),
+    formats: parseFormats(request.formats),
+  };
+}
+
+/** Best-effort artifact names for an approval prompt, which has no validated source hash. */
+export function previewArtifactNames(
+  request: ArtifactAsk,
+  title: string | undefined,
+): ArtifactNames {
+  const save = request.save === undefined ? undefined : parseSave(request.save);
+  return {
+    directory: save?.directory,
+    basename: parseBasename(save?.basename, title, undefined),
     formats: parseFormats(request.formats),
   };
 }

@@ -1,5 +1,3 @@
-import type { StoredPng } from "../render.js";
-
 export interface Component {
   render(width: number): string[];
 }
@@ -8,7 +6,11 @@ export interface DisplayTheme {
   fg(color: string, text: string): string;
 }
 
-export type DisplayImage = StoredPng;
+export interface DisplayImage {
+  readonly path: string;
+  readonly widthPx: number;
+  readonly heightPx: number;
+}
 
 export interface DiagramCallView {
   /** What is being drawn: the title, or a line count when there is no title. */

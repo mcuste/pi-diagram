@@ -10,7 +10,7 @@ import {
 } from "../dist/d2/runner.js";
 import { CommandCancelledError } from "../dist/process.js";
 import { ImageRenderUnavailableError } from "../dist/raster.js";
-import { parseRepresentation, renderDiagram } from "../dist/render.js";
+import { parseRequestedDisplay, renderDiagram } from "../dist/render.js";
 import { png } from "./fixtures/png.mjs";
 
 const UNICODE_DIAGRAM = "┌────┐\n│ a  │\n└────┘";
@@ -52,15 +52,15 @@ function textCalls(renderer) {
 
 test("every render mode the schema allows maps onto something this build can draw", () => {
   for (const requested of [undefined, "auto", "image", "unicode"]) {
-    assert.equal(parseRepresentation(requested), "unicode");
+    assert.equal(parseRequestedDisplay(requested), "unicode");
   }
-  assert.equal(parseRepresentation("source"), "source");
+  assert.equal(parseRequestedDisplay("source"), "source");
 });
 
 test("a render mode outside the schema is refused rather than guessed at", () => {
   for (const requested of ["ascii", "svg", "png", "", 3, null]) {
     assert.throws(
-      () => parseRepresentation(requested),
+      () => parseRequestedDisplay(requested),
       { name: "DiagramSourceError" },
       `${requested}`,
     );
