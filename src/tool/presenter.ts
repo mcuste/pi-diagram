@@ -110,6 +110,7 @@ export function displayView(details: DiagramToolDetails): DiagramResultView {
   return {
     requested: details.requested,
     display: { format: details.renderedAs, content: details.textPreview },
+    widthCells: details.widthCells,
     image: details.image,
     title: details.title,
     notes: details.notes ?? [],

@@ -31,6 +31,7 @@ type DisplayText =
 export interface DiagramResultView {
   readonly requested: DisplayRequest;
   readonly display: DisplayText;
+  readonly widthCells: number;
   readonly image: DisplayImage | undefined;
   readonly title: string | undefined;
   readonly notes: readonly string[];

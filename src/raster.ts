@@ -29,7 +29,7 @@ const DEFAULT_FONT_FAMILY = "Source Sans Pro";
 
 /** Everything besides the SVG and resvg itself that decides the picture. */
 const IMAGE_POLICY = [
-  "png-v2",
+  "png-v3",
   String(SCALE),
   String(MIN_WIDTH_PX),
   String(MAX_WIDTH_PX),

@@ -7,6 +7,7 @@ import type {
 } from "./contracts.js";
 import {
   createImage,
+  diagramRows,
   hyperlink,
   imagesSupported,
   imageUrl,
@@ -98,13 +99,16 @@ function renderPiResult(
   const muted = (text: string): void => {
     container.addChild(new TextComponent(theme.fg("muted", text)));
   };
-  const url = picture !== undefined && view.image !== undefined ? imageUrl(view.image) : undefined;
+  const url = view.image && imageUrl(view.image);
 
   if (view.title !== undefined) {
-    line(url === undefined ? view.title : hyperlink(view.title, url));
+    line(picture && url ? hyperlink(view.title, url) : view.title);
   }
   if (picture === undefined) {
-    line(view.display.content);
+    container.addChild({
+      render: (width) => diagramRows(view, width).map((row) => theme.fg("toolOutput", row)),
+    });
+    if (url && view.image) muted(`Open PNG: ${hyperlink(basename(view.image.path), url)}`);
     if (hint !== undefined && !wantsImage) {
       muted(hint);
     }

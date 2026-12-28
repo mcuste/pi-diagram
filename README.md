@@ -166,33 +166,31 @@ drawing.
 
 Every call prepares Unicode, SVG, and PNG from the same D2 source.
 
-Pi shows Unicode in its live tool row. Press `Ctrl+O` to replace it with the PNG and press it again
-to return to Unicode. If the terminal or harness has no image protocol, expansion keeps the Unicode
-view and reports `This terminal cannot display inline images.` A multiplexer between the terminal
-and agent must forward the protocol. tmux needs `allow-passthrough`, and herdr needs
-`experimental.kitty_graphics`.
+Pi and OMP show Unicode by default. Press `Ctrl+O` to open a fitted preview of the latest PNG.
+Press `Esc` or `Ctrl+O` to close it. The terminal and any multiplexer must support the image
+protocol. tmux needs `allow-passthrough`.
 
-OMP keeps complete Unicode in the chronological tool result because settled transcript rows are
-immutable. `Ctrl+O` opens the latest diagram's PNG in a viewport-fitted fullscreen overlay. Press
-`Ctrl+O` or `Esc` to close it and return to the transcript. The `Open PNG` link remains available
-independently.
+OMP disables automatic image detection inside Herdr. In Herdr 0.9.5, check that `kitty_graphics`
+is enabled under `[terminal]`. With a Kitty graphics terminal such as Ghostty, start OMP with
+`PI_FORCE_IMAGE_PROTOCOL=kitty omp` to request images in that session.
+
+When a diagram is too wide, the preview shortens horizontal lines and gaps. If it still cannot
+fit, Pi and OMP show consecutive sections from left to right, one below the other.
 
 OMP owns the shared terminal image budget. Closing an overlay does not purge unrelated terminal
 images; the host evicts cached graphics under its normal budget policy.
 
 Per-call overrides remain available when the user requests another method:
 
-- `render: "image"` shows a compact inline PNG. Pi can zoom it with `Ctrl+O`.
-- `render: "unicode"` keeps Unicode in both Pi views.
+- `render: "image"` shows a compact inline PNG. Press `Ctrl+O` for a fitted preview.
+- `render: "unicode"` keeps Unicode in both hosts.
 - `render: "source"` shows the D2 source.
 
 The PNG never enters the model's context. It is written to a private temporary directory and read
 only by the display renderer.
 
-Where the terminal supports OSC 8 hyperlinks, OMP shows the linked PNG file name below the Unicode
-tool result. Pi links the title above the PNG, or the file name below an untitled PNG. Open that link
-to pan or zoom beyond the terminal view. Ghostty, Kitty, WezTerm, and iTerm2 support these links, some
-of them on a modified click.
+On terminals with OSC 8 support, both hosts show an `Open PNG` link below the Unicode diagram.
+Use it to open that diagram even after newer diagrams appear.
 
 D2 exports PNG by driving a headless browser it downloads on first use, which this tool will not
 do during a call. Instead the SVG is rasterized locally by
@@ -207,8 +205,6 @@ is on the user's screen, so it is not repeated here.` Saved paths and generation
 it, so a conversation full of diagrams costs about what a conversation of text costs. Print, RPC,
 and JSON modes have no row to draw, so there the Unicode diagram is the result text.
 
-Expanding a result replaces Unicode with PNG where supported and adds the display mode, profile,
-D2 version, file paths, diagnostics, and source.
 
 ## Where files go
 

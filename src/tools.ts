@@ -4,8 +4,9 @@ import type { Static, TSchema } from "typebox";
 import { DEFAULT_PROFILE } from "./d2/profiles.js";
 import { D2Cli, type D2Renderer } from "./d2/runner.js";
 import type { Component, DiagramCallView, DisplayTheme } from "./display/contracts.js";
-import { isOmpRenderContext, ompDisplay, updateOmpDiagramOverlay } from "./display/omp.js";
+import { renderOmpResult } from "./display/omp.js";
 import { piDisplay } from "./display/pi.js";
+import { DiagramPreview } from "./display/preview.js";
 import { primeDisplay } from "./display/shared.js";
 import { ResvgRasterizer, type SvgRasterizer } from "./raster.js";
 import { renderDiagram } from "./render.js";
@@ -88,7 +89,7 @@ interface ToolDefinition<TParameters extends TSchema, TDetails> {
     options: { readonly expanded: boolean; readonly isPartial: boolean },
     theme: DisplayTheme,
     context?: unknown,
-  ) => Component;
+  ) => unknown;
   execute(
     toolCallId: string,
     parameters: Static<TParameters>,
@@ -140,6 +141,7 @@ export function registerDiagramTools(
   const renderer = dependencies.renderer ?? new D2Cli();
   const rasterizer = dependencies.rasterizer ?? new ResvgRasterizer();
   const display = primeDisplay();
+  const preview = new DiagramPreview();
 
   pi.registerTool<typeof DiagramParameters, DiagramToolDetails>({
     name: "diagram",
@@ -162,8 +164,7 @@ export function registerDiagramTools(
       if (theme === undefined) {
         throw new Error("The host did not provide a display theme.");
       }
-      const display = ompTheme === undefined ? piDisplay : ompDisplay;
-      return display.renderCall(callView(args), theme);
+      return piDisplay.renderCall(callView(args), theme);
     },
     async execute(_toolCallId, parameters, signal, _onUpdate, context) {
       const hasTui = context.mode === "tui" || context.hasUI === true;
@@ -185,23 +186,19 @@ export function registerDiagramTools(
         renderer,
         rasterizer,
       );
-      updateOmpDiagramOverlay(
-        context,
-        { image: rendering.image, title: rendering.title },
-        (parameters.render ?? "auto") === "auto",
-      );
+      const details = detailsFor(parameters, rendering);
+      if (hasTui && (context.mode === "tui" || context.mode === undefined)) {
+        await preview.update(context, displayView(details));
+      }
       return {
         content: [{ type: "text", text: contentFor(rendering, drawnHere) }],
-        details: detailsFor(parameters, rendering),
+        details,
       };
     },
     renderResult(result, options, theme, context) {
       const details = result.details;
       const view = displayView(details);
-      if (isOmpRenderContext(context)) {
-        const displayContext = ompDisplay.resolveContext(details, options, context);
-        return ompDisplay.renderResult(view, options, theme, displayContext);
-      }
+      if (preview.native) return renderOmpResult(preview.native, view);
       const displayContext = piDisplay.resolveContext(details, options, context);
       return piDisplay.renderResult(view, options, theme, displayContext);
     },

@@ -6,9 +6,14 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+### Changed
+
+- Pi and Oh My Pi show a PNG link beside Unicode diagrams. Press `Ctrl+O` to preview the latest PNG.
+
 ### Fixed
 
 - Restore SVG and PNG output with D2 versions that embed WOFF2 fonts or reuse sketch paths.
+- Restore missing node and edge labels in PNG previews and saved PNGs.
 - Fix a rounding error that prevented some tall diagrams from producing a PNG.
 
 ## [0.5.1] - 2026-08-26

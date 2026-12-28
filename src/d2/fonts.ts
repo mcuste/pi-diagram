@@ -57,7 +57,10 @@ export async function parseEmbeddedFonts(svg: RenderedSvg): Promise<readonly Emb
     }
     try {
       const container = Buffer.from(encoded, "base64");
-      const bytes = face?.[1] === "font/woff2" ? decodeWoff2(container, codec) : rebuild(container);
+      const bytes =
+        face?.[1] === "font/woff2"
+          ? decodeWoff2(container, codec, family)
+          : rebuild(container, family);
       fonts.push({ family, bytes, coverage: readCoverage(bytes) });
     } catch {
       // A face that cannot be rebuilt is left out rather than reported.
@@ -116,7 +119,12 @@ function decodeEntities(text: string): string {
   });
 }
 
-function decodeWoff2(woff: Buffer, codec: Woff2Codec | undefined): SfntFont {
+interface FontTable {
+  readonly tag: string;
+  readonly data: Buffer;
+}
+
+function decodeWoff2(woff: Buffer, codec: Woff2Codec | undefined, family: string): SfntFont {
   if (
     !codec ||
     woff.length < 48 ||
@@ -131,17 +139,24 @@ function decodeWoff2(woff: Buffer, codec: Woff2Codec | undefined): SfntFont {
   if (count === 0 || count > MAX_TABLES || 12 + count * 16 > font.length) {
     throw new Error("Invalid WOFF2 table directory.");
   }
+  const tables: FontTable[] = [];
   for (let index = 0; index < count; index += 1) {
     const record = 12 + index * 16;
-    if (font.readUInt32BE(record + 8) + font.readUInt32BE(record + 12) > font.length) {
+    const offset = font.readUInt32BE(record + 8);
+    const end = offset + font.readUInt32BE(record + 12);
+    if (end > font.length) {
       throw new Error("WOFF2 table lies outside the decoded font.");
     }
+    tables.push({
+      tag: font.toString("ascii", record, record + 4),
+      data: font.subarray(offset, end),
+    });
   }
-  return data as SfntFont;
+  return assemble(font.readUInt32BE(0), tables, family);
 }
 
 /** Every offset is checked against the buffer: the container is only as trustworthy as its SVG. */
-function rebuild(woff: Buffer): SfntFont {
+function rebuild(woff: Buffer, family: string): SfntFont {
   if (woff.length < 44 || woff.toString("ascii", 0, 4) !== "wOFF") {
     throw new Error("Not a WOFF container.");
   }
@@ -150,7 +165,7 @@ function rebuild(woff: Buffer): SfntFont {
     throw new Error(`WOFF declares ${numTables} tables.`);
   }
 
-  const tables: { tag: string; checksum: number; data: Buffer }[] = [];
+  const tables: FontTable[] = [];
   let decompressed = 0;
   for (let index = 0; index < numTables; index += 1) {
     const record = 44 + index * 20;
@@ -171,33 +186,79 @@ function rebuild(woff: Buffer): SfntFont {
     }
     tables.push({
       tag: woff.toString("ascii", record, record + 4),
-      checksum: woff.readUInt32BE(record + 16),
       data,
     });
   }
-  tables.sort((left, right) => (left.tag < right.tag ? -1 : 1));
+  return assemble(woff.readUInt32BE(4), tables, family);
+}
 
-  const header = Buffer.alloc(12 + numTables * 16);
-  header.writeUInt32BE(woff.readUInt32BE(4), 0);
+// resvg matches the font's internal family, not the SVG @font-face alias.
+function nameTable(family: string): Buffer {
+  const length = family.length * 2;
+  if (length > 0xffff) throw new Error("Font family name exceeds the name record limit.");
+  const names = Buffer.alloc(30 + length);
+  names.writeUInt16BE(2, 2);
+  names.writeUInt16BE(30, 4);
+  // Family and PostScript names share one UTF-16BE string in the temporary font.
+  for (const [offset, id] of [
+    [6, 1],
+    [18, 6],
+  ] as const) {
+    names.writeUInt16BE(3, offset);
+    names.writeUInt16BE(1, offset + 2);
+    names.writeUInt16BE(0x0409, offset + 4);
+    names.writeUInt16BE(id, offset + 6);
+    names.writeUInt16BE(length, offset + 8);
+  }
+  names.write(family, 30, "utf16le");
+  names.subarray(30).swap16();
+  return names;
+}
+
+function checksum(bytes: Buffer): number {
+  let sum = 0;
+  for (let i = 0; i < bytes.length; i += 4) sum = (sum + bytes.readUInt32BE(i)) >>> 0;
+  return sum;
+}
+
+function assemble(version: number, tables: FontTable[], family: string): SfntFont {
+  tables.sort((left, right) => (left.tag < right.tag ? -1 : 1));
+  const numTables = tables.length;
+  const directorySize = 12 + numTables * 16;
+  let size = directorySize;
+  for (const [index, table] of tables.entries()) {
+    const data = table.tag === "name" ? nameTable(family) : table.data;
+    if (data !== table.data) tables[index] = { tag: table.tag, data };
+    size += (data.length + 3) & ~3;
+    if (size > MAX_FACE_BYTES) throw new Error("Font exceeds the size limit.");
+  }
+  const header = Buffer.alloc(size);
+  header.writeUInt32BE(version, 0);
   header.writeUInt16BE(numTables, 4);
   const highest = 2 ** Math.floor(Math.log2(numTables));
   header.writeUInt16BE(highest * 16, 6);
   header.writeUInt16BE(Math.log2(highest), 8);
   header.writeUInt16BE(numTables * 16 - highest * 16, 10);
 
-  let position = header.length;
-  const body: Buffer[] = [];
+  let position = directorySize;
+  let adjustment: number | undefined;
   tables.forEach((table, index) => {
     const record = 12 + index * 16;
     header.write(table.tag, record, 4, "ascii");
-    header.writeUInt32BE(table.checksum, record + 4);
     header.writeUInt32BE(position, record + 8);
     header.writeUInt32BE(table.data.length, record + 12);
-    const padding = (4 - (table.data.length % 4)) % 4;
-    body.push(table.data, Buffer.alloc(padding));
-    position += table.data.length + padding;
+    table.data.copy(header, position);
+    if (table.tag === "head" && table.data.length >= 12) {
+      adjustment = position + 8;
+      header.writeUInt32BE(0, adjustment);
+    }
+    const end = position + ((table.data.length + 3) & ~3);
+    header.writeUInt32BE(checksum(header.subarray(position, end)), record + 4);
+    position = end;
   });
-  return Buffer.concat([header, ...body]) as unknown as SfntFont;
+  if (adjustment !== undefined)
+    header.writeUInt32BE((0xb1b0afba - checksum(header)) >>> 0, adjustment);
+  return header as unknown as SfntFont;
 }
 
 /** `undefined` when the face carries no cmap subtable in a format this module reads. */

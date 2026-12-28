@@ -13,6 +13,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { D2Cli } from "../dist/d2/runner.js";
 import registerInto from "../dist/index.js";
+import { ResvgRasterizer } from "../dist/raster.js";
 import { renderDiagram } from "../dist/render.js";
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
@@ -389,6 +390,22 @@ test("the tool the hosts load saves through the real CLI", async () => {
   }
 });
 
+test("node and edge labels change PNG pixels with only the embedded fonts", async () => {
+  const rasterizer = new ResvgRasterizer();
+  for (const profile of ["explain", "docs"]) {
+    const { svg } = await drawSvg("flow.d2", profile);
+    const original = await rasterizer.rasterize({ svg });
+    assert.equal(original.systemFonts, false);
+    for (const label of ["client", "request"]) {
+      // Keep all paths, dimensions and fonts identical so only the label can change pixels.
+      const withoutLabel = svg.replace(`>${label}</text>`, "></text>");
+      assert.notEqual(withoutLabel, svg, `missing ${label} in ${profile} SVG`);
+      const blank = await rasterizer.rasterize({ svg: withoutLabel });
+      assert.ok(Buffer.compare(original.png, blank.png) !== 0, `${profile} PNG lost ${label}`);
+    }
+  }
+});
+
 test("a real diagram is drawn as a real PNG, with its own fonts", async () => {
   const rendering = await renderDiagram({ source: await fixture("erd.d2") }, new D2Cli());
 
@@ -405,8 +422,6 @@ test("a real diagram is drawn as a real PNG, with its own fonts", async () => {
   // The header has to agree with what was reported, since the terminal scales by these numbers.
   assert.equal(bytes.readUInt32BE(16), image.widthPx);
   assert.equal(bytes.readUInt32BE(20), image.heightPx);
-  // A diagram with labels compresses to far more than an empty canvas would.
-  assert.ok(bytes.length > 4096, `the image is only ${bytes.length} bytes`);
   // The text drawing is still there, because the terminal may not show images.
   assert.match(rendering.display.content, BOX_DRAWING);
   assert.deepEqual(rendering.notes, []);

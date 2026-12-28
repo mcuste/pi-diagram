@@ -75,19 +75,14 @@ file. The commit step only receives a complete prepared result. An optional SVG 
 leaves usable text intact and adds a note. An explicit SVG save still fails if no safe SVG can be
 produced. An explicit PNG save writes no empty file when rasterization fails.
 
-Pi replaces Unicode with a terminal-width PNG when its tool row expands. Oh My Pi keeps Unicode in
-the chronological tool result and opens the latest PNG in a viewport-fitted fullscreen overlay.
-Explicit image requests use a compact preview in either host.
-
-The shared display layer turns a private temp-store path into a `file://` URL only when OSC 8 is
-available. Pi links the image it draws. Oh My Pi links the prepared PNG below Unicode so it remains
-available after the transcript settles.
+Pi and OMP show Unicode and a PNG link by default. `Ctrl+O` previews the latest PNG without
+rewriting the transcript. Pi uses its image component. OMP uses native image nodes backed by
+the host's blob registry.
 
 `@earendil-works/pi-tui` has to be the host's copy. The host paints the components built here, and
 the library keeps image placement state in module scope, so two copies mean an image can reserve
 its rows and draw nothing. `tuiSpecifier` resolves the real host entry point first, so an
-executable symlink still leads to the host package. The static bare fallback lets OMP remap the
-legacy package name to its in-process compatibility module.
+executable symlink still leads to the host package. OMP supplies its own UI and blob modules.
 
 The async extension factory resolves the host's TUI before the session starts. Every call prepares
 all three representations. Unsupported terminals keep Unicode and report the image limitation only
@@ -141,8 +136,7 @@ pi -ne -e ./src/index.ts
 omp --no-extensions -e ./src/index.ts
 ```
 
-Run a diagram. In Pi, press `Ctrl+O` to replace Unicode in the tool row. In OMP, verify chronological
-Unicode, then open and close the latest diagram's fitted PNG overlay with `Ctrl+O`.
+In both hosts, verify Unicode and the PNG link, then open and close the latest PNG with `Ctrl+O`.
 
 Or install the working copy:
 

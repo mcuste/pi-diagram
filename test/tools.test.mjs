@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 import { Value } from "typebox/value";
 import { PROFILE_NAMES } from "../dist/d2/profiles.js";
 import { TextRenderUnavailableError } from "../dist/d2/runner.js";
+import { diagramRows } from "../dist/display/shared.js";
 import { primeDiagramDescription, registerDiagramTools } from "../dist/tools.js";
 import { png } from "./fixtures/png.mjs";
 
@@ -261,14 +262,6 @@ function drawInTui(diagram, parameters) {
   });
 }
 
-function drawInOmp(diagram, parameters, context = {}) {
-  return diagram.execute("call-1", parameters, undefined, () => {}, {
-    cwd: process.cwd(),
-    hasUI: true,
-    ...context,
-  });
-}
-
 test("the waiting row names the diagram, not its source", async () => {
   const { primeDisplay } = await import("../dist/display.js");
   await primeDisplay();
@@ -518,108 +511,47 @@ test("a missing PNG falls back to Unicode without image details or controls", as
   });
 });
 
-test("OMP opens a fitted PNG overlay without purging other images", async () => {
-  const { primeDisplay } = await import("../dist/display.js");
-  await primeDisplay();
-  const text = ["┌────┐", ...Array.from({ length: 29 }, (_, index) => `row ${index + 2}`)].join(
-    "\n",
-  );
-  const tool = register(createRenderer(text), createRasterizer());
-  let expanded = false;
-  let tick;
-  const overlays = [];
-  const ui = {
-    getToolsExpanded: () => expanded,
-    setToolsExpanded: (value) => {
-      expanded = value;
-    },
-    custom: (factory, options) => {
-      const deferred = Promise.withResolvers();
-      overlays.push({ factory, options, ...deferred });
-      return deferred.promise;
-    },
-  };
-  const result = await withCapabilities({ images: "kitty" }, () =>
-    drawInOmp(tool, { source: "a -> b" }, { ui, setInterval: (callback) => (tick = callback) }),
-  );
-
-  await withCapabilities({ images: "kitty", hyperlinks: true }, async () => {
-    const transcript = tool
-      .renderResult(result, { expanded: false }, theme, { source: "a -> b" })
-      .render(120)
-      .join("\n");
-    assert.match(transcript, /row 30/);
-    assert.match(transcript, /Ctrl\+O: view latest PNG/);
-    assert.equal(overlays.length, 0);
-
-    expanded = true;
-    tick();
-    const shown = overlays.at(-1);
-    assert.deepEqual(shown.options, {
-      overlay: true,
-      overlayOptions: {
-        fullscreen: true,
-        width: "100%",
-        maxHeight: "100%",
-        margin: 0,
-      },
-    });
-    let cleared = 0;
-    const overlay = shown.factory(
-      { terminal: { rows: 40 }, clearInlineImages: () => cleared++ },
-      theme,
-      { matches: (data, action) => data === "\x0f" && action === "app.tools.expand" },
-      shown.resolve,
-    );
-    const lines = overlay.render(120);
-    const png = lines.join("\n");
-    assert.match(png, /Ctrl\+O or Esc to close/);
-    assert.doesNotMatch(png, /cannot display inline images/);
-    assert.ok(lines.length <= 40, String(lines.length));
-
-    overlay.handleInput("\x0f");
-    await shown.promise;
-    await Promise.resolve();
-    assert.equal(cleared, 0);
-    assert.equal(expanded, false);
-  });
-});
-
-test("OMP opens the most recent diagram overlay", async () => {
-  const { primeDisplay } = await import("../dist/display.js");
-  await primeDisplay();
+test("Ctrl+O previews the latest PNG without putting bytes into tool content", async () => {
   const tool = registerWithRasterizer();
-  let expanded = false;
-  let tick;
+  const listeners = new Set();
   const overlays = [];
   const ui = {
-    getToolsExpanded: () => expanded,
-    setToolsExpanded: (value) => {
-      expanded = value;
+    onTerminalInput(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
     },
-    custom: (factory, options) => {
+    custom(factory, options) {
       const deferred = Promise.withResolvers();
       overlays.push({ factory, options, ...deferred });
       return deferred.promise;
     },
   };
-  const context = { ui, setInterval: (callback) => (tick = callback) };
-  await drawInOmp(tool, { source: "a -> b", title: "First diagram" }, context);
-  await drawInOmp(tool, { source: "a -> b", title: "Latest diagram" }, context);
-
-  await withCapabilities({ images: "kitty" }, async () => {
-    expanded = true;
-    tick();
-    const shown = overlays.at(-1);
-    const overlay = shown.factory(
-      { terminal: { rows: 40 } },
-      theme,
-      { matches: () => false },
-      shown.resolve,
+  const draw = (args) =>
+    tool.execute("preview", args, undefined, undefined, { cwd: process.cwd(), mode: "tui", ui });
+  await withCapabilities({ images: "kitty", hyperlinks: true }, async () => {
+    await draw({ source: "a -> b", title: "First" });
+    const result = await draw({ source: "b -> c", title: "Latest" });
+    assert.deepEqual(
+      result.content.map((block) => block.type),
+      ["text"],
     );
-    assert.match(overlay.render(120).join("\n"), /Latest diagram/);
-    overlay.handleInput("\x1b");
-    await shown.promise;
+    assert.equal(listeners.size, 1);
+    const [handle] = listeners;
+    assert.equal(handle("x"), undefined);
+    for (const key of ["\x0f", "\x1b"]) {
+      assert.equal(handle("\x0f").consume, true);
+      const shown = overlays.at(-1);
+      const overlay = shown.factory({ terminal: { rows: 40 } }, theme, {}, shown.resolve);
+      const lines = overlay.render(120);
+      assert.match(lines.join("\n"), /Latest/);
+      assert.ok(lines.join("").includes("\x1b_G"));
+      assert.ok(lines.length <= 40);
+      overlay.handleInput(key);
+      await shown.promise;
+      await Promise.resolve();
+    }
+    await draw({ source: "a -> b", render: "unicode" });
+    assert.equal(listeners.size, 0);
   });
 });
 
@@ -631,7 +563,7 @@ test("unsupported terminals report the PNG limitation only after Ctrl+O", async 
   assert.ok(result.details.image);
   assert.equal(result.details.notes, undefined);
 
-  await withCapabilities({ images: null }, () => {
+  await withCapabilities({ images: null, hyperlinks: true }, () => {
     const context = { showImages: true, state: {} };
     const collapsed = tool
       .renderResult(result, { expanded: false }, theme, context)
@@ -645,7 +577,7 @@ test("unsupported terminals report the PNG limitation only after Ctrl+O", async 
       .render(120)
       .join("\n");
     assert.match(expanded, /┌/);
-    assert.doesNotMatch(expanded, /\.png/);
+    assert.match(expanded, /Open PNG: .*\.png/);
     assert.match(expanded, /This terminal cannot display inline images\./);
   });
 
@@ -656,6 +588,32 @@ test("unsupported terminals report the PNG limitation only after Ctrl+O", async 
       .join("\n");
     assert.ok(expanded.includes("\x1b_G"), expanded);
   });
+});
+
+test("narrow diagrams shorten connectors without wrapping or moving vertical edges", () => {
+  const view = {
+    display: { format: "unicode", content: "a──────▶b\n        │\nc───────┘" },
+    widthCells: 9,
+  };
+  assert.deepEqual(diagramRows(view, 6), ["a───▶b", "     │", "c────┘"]);
+  assert.deepEqual(diagramRows(view, 9), view.display.content.split("\n"));
+});
+
+test("wide Unicode stays visible in aligned sections at narrow widths", () => {
+  const content =
+    "┌───────┐                 ┌───────┐\n│ first │────request─────▶│ last  │\n└───────┘                 └───────┘";
+  const view = { display: { format: "unicode", content }, widthCells: 35 };
+  const rows = diagramRows(view, 24);
+  assert.ok(rows.every((row) => row.length <= 24));
+  const text = rows.join("\n");
+  for (const label of ["first", "request", "last"]) assert.ok(text.includes(label));
+  assert.equal(text.match(/┌───────┐/gu).length, 2);
+  assert.equal(text.match(/└───────┘/gu).length, 2);
+  assert.deepEqual(diagramRows(view, 35), content.split("\n"));
+  const wide = { display: { format: "unicode", content: "注文".repeat(12) }, widthCells: 48 };
+  const labels = diagramRows(wide, 29).filter((row) => row.includes("注") || row.includes("文"));
+  assert.equal(labels.join(""), wide.display.content);
+  assert.ok(labels.every((row) => row.length * 2 <= 29));
 });
 
 test("the drawn diagram links to its file, so a click opens it for zooming", async () => {
@@ -669,6 +627,8 @@ test("the drawn diagram links to its file, so a click opens it for zooming", asy
   await withCapabilities({ images: "kitty", hyperlinks: true }, async () => {
     const titled = await drawInTui(tool, { source: "a -> b", title: "Request path" });
     const url = pathToFileURL(titled.details.image.path).href;
+    const collapsed = tool.renderResult(titled, { expanded: false }, theme, context).render(120);
+    assert.ok(collapsed.some((row) => row.includes("Open PNG:") && row.includes(url)));
     const drawn = tool.renderResult(titled, { expanded: true }, theme, context).render(120);
     assert.ok(
       drawn.some((row) => row.includes(`\x1b]8;;${url}`) && row.includes("Request path")),

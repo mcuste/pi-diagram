@@ -29,7 +29,7 @@ export const DiagramRender = Type.Union(
   [Type.Literal("auto"), Type.Literal("image"), Type.Literal("unicode"), Type.Literal("source")],
   {
     description:
-      "`auto` prepares complete Unicode and PNG views. Ctrl+O replaces Unicode in Pi or opens OMP's latest PNG in a fullscreen overlay. Explicit modes override the display for this call.",
+      "`auto` shows Unicode with a PNG link. Ctrl+O previews the latest PNG in Pi and OMP. Explicit modes override the display for this call.",
   },
 );
 

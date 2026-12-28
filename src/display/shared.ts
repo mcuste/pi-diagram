@@ -1,9 +1,16 @@
-import { readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { isSessionArtifactPath } from "../artifacts.js";
 import { parseRenderedPng } from "../raster.js";
-import type { Component, DiagramCallView, DisplayImage, DisplayTheme } from "./contracts.js";
+import { lineWidthCells } from "../terminal.js";
+import type {
+  Component,
+  DiagramCallView,
+  DiagramResultView,
+  DisplayImage,
+  DisplayTheme,
+} from "./contracts.js";
 
 export const PREVIEW_MAX_WIDTH_CELLS = 60;
 export const PREVIEW_MAX_HEIGHT_CELLS = 18;
@@ -48,6 +55,117 @@ export class TextComponent implements Component {
   }
 }
 
+/** Remove the same columns from every row so vertical edges stay aligned. */
+export function diagramRows(view: DiagramResultView, width: number): string[] {
+  if (width < 1) return [];
+  const rows = view.display.content.split("\n");
+  if (view.widthCells <= width || view.display.format !== "unicode") return rows;
+
+  // String offsets only match cell offsets for single-cell characters.
+  if (/^[\x20-\x7e\n─-╿▶◀▲▼]+$/u.test(view.display.content)) {
+    const cuts: number[] = [];
+    let remaining = view.widthCells - width;
+    for (let x = view.widthCells - 2; x > 0 && remaining > 0; x--) {
+      if (
+        !rows.every((row) => {
+          if (x >= row.length) return true;
+          const c = row[x];
+          return (c === " " || c === "─") && row[x - 1] === c && row[x + 1] === c;
+        })
+      )
+        continue;
+      cuts.push(x);
+      remaining--;
+    }
+    if (remaining === 0) {
+      return rows.map((row) => {
+        for (const x of cuts) {
+          if (x < row.length) row = row.slice(0, x) + row.slice(x + 1);
+        }
+        return row;
+      });
+    }
+  }
+  return panels(rows, width);
+}
+
+// Keep wide glyphs and combining marks at their terminal column, not their UTF-16 offset.
+function cells(row: string): string[] {
+  const result: string[] = [];
+  let last = 0;
+  for (const char of row) {
+    const size = lineWidthCells(char);
+    if (size === 0) {
+      result[last] = (result[last] ?? "") + char;
+    } else {
+      last = result.length;
+      result.push(char);
+      if (size === 2) result.push("");
+    }
+  }
+  return result;
+}
+
+function isLabel(char: string | undefined): boolean {
+  return char !== undefined && /[\p{L}\p{N}]/u.test(char);
+}
+
+// Prefer a gap or one connector over a cut through a box or a label.
+function panelEnd(grid: string[][], start: number, limit: number): number {
+  let end = limit;
+  let best = Infinity;
+  for (let x = limit; x > (start + limit) / 2; x--) {
+    let score = 0;
+    for (const row of grid) {
+      const left = row[x - 1];
+      const right = row[x];
+      if (right === "") score += 1_000;
+      else if (left && right && left !== " " && right !== " ") {
+        score += /[─-╿▶◀▲▼]/u.test(left) || /[─-╿▶◀▲▼]/u.test(right) ? 1 : 100;
+      } else if (
+        (left === " " && isLabel(row[x - 2]) && isLabel(right)) ||
+        (right === " " && isLabel(left) && isLabel(row[x + 1]))
+      ) {
+        score += 10;
+      }
+    }
+    if (score < best) {
+      end = x;
+      best = score;
+      if (score === 0) break;
+    }
+  }
+  return end;
+}
+
+function panels(rows: string[], width: number): string[] {
+  const grid = rows.map(cells);
+  const total = Math.max(...grid.map((row) => row.length));
+  const output: string[] = [];
+  for (let start = 0; start < total; ) {
+    // A wide glyph crossing the previous cut needs its first cell back.
+    const carry = width > 1 && grid.some((row) => row[start] === "") ? 1 : 0;
+    const limit = start + width - carry;
+    const end = limit >= total ? total : panelEnd(grid, start, limit);
+    const section: string[] = [];
+    for (const row of grid) {
+      const from = row[start] === "" ? start - 1 : start;
+      const to = row[end] === "" ? end - 1 : end;
+      const line = to - from > width ? "…" : row.slice(from, to).join("").trimEnd();
+      if (line || section.length) section.push(line);
+    }
+    while (section.at(-1) === "") section.pop();
+    if (section.length) {
+      if (output.length) output.push("");
+      const heading = `Columns ${start + 1}-${end} of ${total}`;
+      if (heading.length <= width) output.push(heading);
+      output.push(...section);
+    }
+    start = end;
+  }
+  return output;
+}
+
 export class StackComponent implements Component {
   private readonly children: Component[] = [];
 
@@ -89,7 +207,7 @@ export function primeDisplay(): Promise<void> {
   if (tuiLoading !== undefined) {
     return tuiLoading;
   }
-  const specifier = tuiSpecifier(process.argv[1]);
+  const specifier = tuiSpecifier(process.argv[1]) ?? tuiSpecifier(fileURLToPath(import.meta.url));
   tuiLoading = loadTui(specifier).then((module) => {
     const candidate = parseTuiModule(module);
     if (candidate !== undefined && capabilities(candidate) !== undefined) {
@@ -102,16 +220,9 @@ export function primeDisplay(): Promise<void> {
 }
 
 async function loadTui(specifier: string | undefined): Promise<unknown> {
-  if (specifier !== undefined) {
-    try {
-      return await import(specifier);
-    } catch {
-      // Compiled OMP has no filesystem package path.
-    }
-  }
-  // OMP rewrites this legacy literal to its bundled TUI.
+  if (!specifier) return undefined;
   try {
-    return await import("@earendil-works/pi-tui");
+    return await import(specifier);
   } catch {
     return undefined;
   }
@@ -153,11 +264,10 @@ export function createImage(
   }
 }
 
-export function imageUrl(image: DisplayImage): string | undefined {
-  const module = tui;
-  return module !== undefined &&
-    capabilities(module)?.hyperlinks === true &&
-    isSessionArtifactPath(image.path)
+export function imageUrl(image: DisplayImage, nativeLinks = false): string | undefined {
+  return (nativeLinks || (tui !== undefined && capabilities(tui)?.hyperlinks === true)) &&
+    isSessionArtifactPath(image.path) &&
+    existsSync(image.path)
     ? pathToFileURL(image.path).href
     : undefined;
 }
@@ -243,15 +353,22 @@ function readImage(image: DisplayImage, state: Record<string, unknown>): string 
     }
   }
 
+  const encoded = readPng(image).toString("base64");
+  state.diagramImage = { path: image.path, encoded };
+  return encoded;
+}
+
+export function readPng(image: DisplayImage): Buffer {
+  if (!isSessionArtifactPath(image.path)) {
+    throw new Error("The image is not in this process's private store.");
+  }
   const bytes = readFileSync(image.path);
   if (bytes.length === 0 || bytes.length > MAX_IMAGE_BYTES) {
     throw new Error(`The image at ${image.path} is ${bytes.length} bytes.`);
   }
-  const checked = parseRenderedPng(bytes, {
+  parseRenderedPng(bytes, {
     widthPx: image.widthPx,
     heightPx: image.heightPx,
   });
-  const encoded = Buffer.from(checked.png).toString("base64");
-  state.diagramImage = { path: image.path, encoded };
-  return encoded;
+  return bytes;
 }
