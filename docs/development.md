@@ -164,11 +164,10 @@ art would break on every upgrade without telling us anything.
 The supported floor is D2 0.8.0. 0.7.x accepts the same flags but draws `shape: sql_table` as an
 empty box, losing every column, and database diagrams are a core use case.
 
-The prebuilt GitHub release binaries stop at v0.7.1, so they are below the floor. Install with
-`brew install d2`, which ships 0.8.1, or from the pinned module version:
+To match CI and release builds, use Go 1.27.4 or newer and install the pinned D2 version:
 
 ```bash
-go install github.com/d2lang/d2@v0.8.1
+go install github.com/d2lang/d2@v0.12.1
 ```
 
 The module path changed at 0.8: it is `github.com/d2lang/d2`, not `oss.terrastruct.com/d2`.

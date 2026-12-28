@@ -22,10 +22,7 @@ import type { D2Source } from "./source.js";
  * model-written string ever enters the argument list, which is built from the literals below.
  */
 
-/**
- * 0.7.x draws `shape: sql_table` as an empty box, losing every column. The prebuilt GitHub
- * release binaries stop at 0.7.1, so the pinned path is the module tag, not a release asset.
- */
+// D2 0.7.x draws SQL tables as empty boxes.
 const MINIMUM_D2_VERSION = "0.8.0";
 const D2_TIMEOUT_SECONDS = 10;
 /** Above D2's own timeout, so D2 reports it first and this only catches a hung process. */
@@ -35,7 +32,7 @@ const INPUT_FILE = "input.d2";
 
 const INSTALL_HINT =
   "Install the D2 CLI with `brew install d2` or " +
-  "`go install github.com/d2lang/d2@v0.8.1`, or point D2_BIN at an existing one. Version " +
+  "`go install github.com/d2lang/d2@v0.12.1`, or point D2_BIN at an existing one. Version " +
   `${MINIMUM_D2_VERSION} or newer is required.`;
 
 export type AsciiMode = "extended" | "standard";

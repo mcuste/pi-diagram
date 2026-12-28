@@ -40,12 +40,11 @@ fonts, so the same compact source produces consistent Unicode, SVG, and PNG outp
 - The D2 CLI, version 0.8.0 or newer, on `PATH` or named by `D2_BIN`
 
 ```bash
-brew install d2                          # ships 0.8.1
-go install github.com/d2lang/d2@v0.8.1   # or a pinned build from source
+brew install d2
+go install github.com/d2lang/d2@v0.12.1   # or build the version used in CI
 ```
 
-The prebuilt binaries on D2's GitHub releases page stop at 0.7.1, which draws SQL tables as empty
-boxes, so they are below the supported floor.
+You can also install a [D2 release binary](https://github.com/d2lang/d2/releases/tag/v0.12.1).
 
 D2 is an external dependency on purpose. The extension never downloads a renderer during a tool
 call. Without it, the extension still loads and a call explains how to install it.
