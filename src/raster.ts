@@ -29,7 +29,7 @@ const DEFAULT_FONT_FAMILY = "Source Sans Pro";
 
 /** Everything besides the SVG and resvg itself that decides the picture. */
 const IMAGE_POLICY = [
-  "png",
+  "png-v2",
   String(SCALE),
   String(MIN_WIDTH_PX),
   String(MAX_WIDTH_PX),
@@ -178,13 +178,17 @@ export function parseTargetDimensions(
     );
   }
 
-  const maximumScale = Math.min(MAX_WIDTH_PX / naturalWidthPx, MAX_HEIGHT_PX / naturalHeightPx);
-  const scale = Math.min(maximumScale, Math.max(SCALE, MIN_WIDTH_PX / naturalWidthPx));
-  const widthPx = Math.floor(naturalWidthPx * scale);
-  const heightPx = Math.floor(naturalHeightPx * scale);
+  // resvg fits one integer side and rounds the other from that side.
+  const targetWidth = Math.min(
+    MAX_WIDTH_PX,
+    Math.max(MIN_WIDTH_PX, Math.round(naturalWidthPx * SCALE)),
+  );
+  const heightPx = Math.min(MAX_HEIGHT_PX, (naturalHeightPx * targetWidth) / naturalWidthPx);
+  const widthPx =
+    heightPx === MAX_HEIGHT_PX ? (naturalWidthPx * heightPx) / naturalHeightPx : targetWidth;
   if (
-    !Number.isSafeInteger(widthPx) ||
-    !Number.isSafeInteger(heightPx) ||
+    !Number.isFinite(widthPx) ||
+    !Number.isFinite(heightPx) ||
     widthPx < 1 ||
     heightPx < 1 ||
     widthPx > MAX_WIDTH_PX ||
@@ -195,7 +199,7 @@ export function parseTargetDimensions(
       `The SVG aspect ratio cannot fit within ${MAX_WIDTH_PX} by ${MAX_HEIGHT_PX} pixels.`,
     );
   }
-  return { widthPx, heightPx };
+  return { widthPx: Math.round(widthPx), heightPx: Math.round(heightPx) };
 }
 
 export function parseTargetWidth(naturalWidthPx: number, naturalHeightPx: number): number {
@@ -326,7 +330,7 @@ async function draw(svg: RenderedSvg, signal: AbortSignal | undefined): Promise<
     const probe = new Resvg(svg, { font });
     const dimensions = parseTargetDimensions(probe.width, probe.height);
     const fitTo =
-      dimensions.heightPx === MAX_HEIGHT_PX && dimensions.widthPx < MAX_WIDTH_PX
+      dimensions.heightPx === MAX_HEIGHT_PX
         ? { mode: "height" as const, value: dimensions.heightPx }
         : { mode: "width" as const, value: dimensions.widthPx };
     const drawn = new Resvg(svg, { font, fitTo });

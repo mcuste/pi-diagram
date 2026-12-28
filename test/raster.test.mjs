@@ -93,6 +93,9 @@ test("the draw width is twice the diagram, inside fixed bounds", () => {
   assert.equal(parseTargetWidth(400, 4800), 200);
   // A tiny diagram is still drawn big enough to read.
   assert.equal(parseTargetWidth(100, 80), 480);
+  assert.equal(parseTargetWidth(117, 335), 480);
+  assert.throws(() => parseTargetDimensions(1, 2401), ImageRenderUnavailableError);
+  assert.throws(() => parseTargetDimensions(1601, 1), ImageRenderUnavailableError);
   assert.throws(() => parseTargetDimensions(1, 1_000_000_000), ImageRenderUnavailableError);
 });
 
@@ -199,6 +202,25 @@ test("a stored image that disagrees with its own header is refused", () => {
       name: "ImageRenderUnavailableError",
       message,
     });
+  }
+});
+
+test("the predicted size matches the PNG when resvg fits either side", async () => {
+  const rasterizer = new ResvgRasterizer({ cache: memoryCache() });
+  for (const [width, height] of [
+    [117, 335],
+    [117, 506],
+    [117, 759],
+    [1000, 333],
+    [1599, 2399],
+  ]) {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"/>`;
+    const { widthPx, heightPx } = await rasterizer.rasterize({ svg, signal: undefined });
+    assert.deepEqual(
+      { widthPx, heightPx },
+      parseTargetDimensions(width, height),
+      `${width}x${height}`,
+    );
   }
 });
 

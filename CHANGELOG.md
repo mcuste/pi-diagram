@@ -9,6 +9,7 @@ All notable changes to this project are documented in this file. The format foll
 ### Fixed
 
 - Restore SVG and PNG output with D2 versions that embed WOFF2 fonts or reuse sketch paths.
+- Fix a rounding error that prevented some tall diagrams from producing a PNG.
 
 ## [0.5.1] - 2026-08-26
 
