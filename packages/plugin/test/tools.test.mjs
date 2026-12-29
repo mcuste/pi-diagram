@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { PROFILE_NAMES, TextRenderUnavailableError } from "@mcuste/pi-diagram-d2";
-import { diagramRows } from "@mcuste/pi-diagram-display";
+import { diagramRows, piDisplay } from "@mcuste/pi-diagram-display";
 import { Value } from "typebox/value";
 import { HostRegion } from "../../../test/fixtures/host-region.mjs";
 import { png } from "../../../test/fixtures/png.mjs";
@@ -97,6 +97,22 @@ test("approval details fall back to intent when the request will be refused anyw
 
 test("a diagram kept out of the repository prompts for nothing", () => {
   assert.equal(diagram.formatApprovalDetails({ source: "a -> b", formats: ["svg"] }), undefined);
+  const preview = { source: "a -> b", formats: null, save: null };
+  assert.ok(accepts(preview));
+  assert.equal(diagram.approval(preview), "read");
+  assert.equal(diagram.formatApprovalDetails(preview), undefined);
+  const exportRequest = { ...preview, title: "Flow", save: { dir: "." } };
+  assert.equal(diagram.approval(exportRequest), "write");
+  assert.deepEqual(diagram.formatApprovalDetails(exportRequest), [
+    "Writes flow.d2",
+    "Writes flow.svg",
+  ]);
+});
+
+test("a failed diagram shows the host error even without rendering details", () => {
+  const result = { content: [{ type: "text", text: "D2 could not compile this source." }] };
+  const row = diagram.renderResult(result, { expanded: false }, theme);
+  assert.deepEqual(row.render(80), ["D2 could not compile this source."]);
 });
 
 test("the tool description is loaded from Markdown", () => {
@@ -278,7 +294,7 @@ test("the waiting row names the diagram, not its source", async () => {
     { source: "a -> b", title: "Flow", save: { dir: "docs/diagrams" } },
     theme,
   );
-  assert.match(saving.render(120).join("\n"), /\(explain, saving into docs\/diagrams\)/);
+  assert.match(saving.render(120).join("\n"), /save requested: docs\/diagrams/);
 
   const empty = tool.renderCall({}, theme).render(120).join("\n");
   assert.match(empty, /diagram 0 lines \(explain\)/);
@@ -642,6 +658,8 @@ test("Ctrl+O previews the latest PNG without putting bytes into tool content", a
       const lines = overlay.render(120);
       assert.match(lines.join("\n"), /Latest/);
       assert.ok(lines.join("").includes("\x1b_G"));
+      assert.match(lines.join("\n"), /Open PNG: file:\/\/\//);
+      assert.match(lines.join("\n"), /O: open PNG/);
       assert.ok(lines.length <= 40);
       overlay.handleInput(key);
       await shown.promise;
@@ -713,10 +731,40 @@ test("wide Unicode stays visible in aligned sections at narrow widths", () => {
   assert.ok(labels.every((row) => row.length * 2 <= 29));
 });
 
-test("the drawn diagram links to its file, so a click opens it for zooming", async () => {
+test("Pi clicks target the correct PNG after wrap and resize, not the diagram or padding", async () => {
+  const result = await drawInTui(registerWithRasterizer(), { source: "a -> b", title: "Flow" });
+  const opened = [];
+  const view = {
+    requested: "auto",
+    image: result.details.image,
+    openImage: (image) => opened.push(image.path),
+    title: "Flow",
+    display: { format: "unicode", content: UNICODE_DIAGRAM },
+    widthCells: 6,
+    notes: [],
+  };
+  const component = piDisplay.renderResult(view, { expanded: false }, theme, {
+    showImages: true,
+    state: {},
+  });
+  for (const width of [22, 512]) {
+    const lines = component.render(width);
+    const y = lines.findIndex((line) => line.includes("Open PNG:"));
+    assert.ok(y > 0);
+    const click = (x, y, button = "left") => component.handleMouse({ type: "click", x, y, button });
+    click(0, y - 1);
+    click(0, y, "right");
+    if (width === 512) click(500, y);
+    assert.deepEqual(opened, []);
+    click(0, width === 22 ? y + 1 : y);
+    assert.deepEqual(opened, [result.details.image.path]);
+    opened.length = 0;
+  }
+});
+
+test("the PNG link stays visible and copyable in both Pi views", async () => {
   const { primeDisplay } = await import("@mcuste/pi-diagram-display");
   const { pathToFileURL } = await import("node:url");
-  const { basename } = await import("node:path");
   await primeDisplay();
   const tool = registerWithRasterizer();
   const context = { showImages: true, state: {} };
@@ -724,24 +772,22 @@ test("the drawn diagram links to its file, so a click opens it for zooming", asy
   await withCapabilities({ images: "kitty", hyperlinks: true }, async () => {
     const titled = await drawInTui(tool, { source: "a -> b", title: "Request path" });
     const url = pathToFileURL(titled.details.image.path).href;
-    const collapsed = tool.renderResult(titled, { expanded: false }, theme, context).render(120);
-    assert.ok(collapsed.some((row) => row.includes("Open PNG:") && row.includes(url)));
-    const drawn = tool.renderResult(titled, { expanded: true }, theme, context).render(120);
-    assert.ok(
-      drawn.some((row) => row.includes(`\x1b]8;;${url}`) && row.includes("Request path")),
-      "the title is the link",
-    );
-
-    // Untitled diagrams link their file name.
-    const untitled = await drawInTui(tool, { source: "a -> c" });
-    const rows = tool
-      .renderResult(untitled, { expanded: true }, theme, { showImages: true, state: {} })
-      .render(120);
-    const name = basename(untitled.details.image.path);
-    assert.ok(
-      rows.some((row) => row.includes(name) && row.includes("\x1b]8;;")),
-      "the file name is the link",
-    );
+    for (const expanded of [false, true]) {
+      const component = tool.renderResult(titled, { expanded }, theme, context);
+      const rows = component.render(512);
+      assert.ok(
+        rows.some((row) => row.includes(`\x1b]8;;${url}`) && row.includes(`Open PNG: ${url}`)),
+      );
+      const narrow = component.render(32);
+      const visible = narrow.map((line) =>
+        line
+          .replaceAll(`\x1b]8;;${url}\x1b\\`, "")
+          .replaceAll("\x1b]8;;\x1b\\", "")
+          .replaceAll("\x1b[4m", "")
+          .replaceAll("\x1b[24m", ""),
+      );
+      assert.ok(visible.join("").includes(`Open PNG: ${url}`));
+    }
   });
 });
 

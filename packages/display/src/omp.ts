@@ -1,6 +1,5 @@
-import { basename } from "node:path";
 import type { DiagramResultView, DisplayImage } from "./contracts.js";
-import { diagramRows, hyperlink, imageUrl, readPng } from "./shared.js";
+import { diagramRows, pngLink, readPng } from "./shared.js";
 
 export interface NativeUi {
   jsx(kind: string, props: Record<string, unknown>): unknown;
@@ -49,33 +48,36 @@ function picture(ui: NativeUi, image: DisplayImage, rows: number, alt: string): 
 export function renderOmpResult(
   ui: NativeUi,
   view: DiagramResultView,
-  overlay?: { rows: number; close: () => void },
+  overlay?: { rows: number; cols: number; close: () => void },
 ): unknown {
   const { image, title } = view;
-  const href = image && imageUrl(image);
+  const link = pngLink(view);
   const children: unknown[] = [];
   if (title) children.push(ui.jsx("text", { spans: [{ t: title }] }));
   const fallback = overlay ? "PNG preview unavailable in this terminal." : view.display.content;
-  if (image && href && (overlay || view.requested === "image")) {
-    children.push(picture(ui, image, overlay ? Math.max(1, overlay.rows - 4) : 18, fallback));
+  if (image && link && (overlay || view.requested === "image")) {
+    const rows = overlay ? Math.max(1, overlay.rows - 3 - link.height(overlay.cols)) : 18;
+    children.push(picture(ui, image, rows, fallback));
   } else if (!overlay && view.display.format === "unicode") {
     children.push(ui.jsx("canvas", { paint: (width: number) => diagramRows(view, width) }));
   } else {
     children.push(ui.jsx("text", { spans: [{ t: fallback }] }));
   }
-  if (image && href) {
+  if (link) {
     children.push(
       ui.jsx("canvas", {
-        paint: (width: number) => [
-          hyperlink(`Open PNG: ${basename(image.path)}`.slice(0, width), href),
-        ],
+        paint: link.render.bind(link),
+        onMouse: link.onMouse.bind(link),
       }),
     );
     if (overlay || view.requested === "auto" || view.requested === "image") {
       children.push(
         ui.jsx("text", {
           spans: [
-            { t: overlay ? "Ctrl+O or Esc to close" : "Ctrl+O: view latest PNG", s: "muted" },
+            {
+              t: overlay ? "O: open PNG · Ctrl+O or Esc to close" : "Ctrl+O: view latest PNG",
+              s: "muted",
+            },
           ],
         }),
       );
@@ -90,6 +92,10 @@ export function renderOmpResult(
     onKey:
       overlay &&
       ((key: { id: string }) => {
+        if (key.id === "o" && link) {
+          link.open();
+          return true;
+        }
         if (key.id !== "escape" && key.id !== "ctrl+o") return false;
         overlay.close();
         return true;

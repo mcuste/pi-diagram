@@ -188,8 +188,11 @@ Per-call overrides remain available when the user requests another method:
 In the terminal, the display reads the PNG from a private temporary directory. The tool result
 contains no image block.
 
-On terminals with OSC 8 support, both hosts show an `Open PNG` link below the Unicode diagram.
-Use it to open that diagram even after newer diagrams appear.
+Click the underlined `Open PNG` URL below a diagram to open it in your system viewer.
+In OMP, turn on **Mouse Click-to-Focus** (`tui.mouse`) in `/settings` to send clicks to
+the plugin. Use a plain left click, not Cmd+click. Herdr 0.9.5 only opens HTTP and HTTPS
+links itself. Without mouse input, press `Ctrl+O`, then `o` to open the latest PNG,
+or copy the visible file URL.
 
 D2 exports PNG by driving a headless browser it downloads on first use, which this tool will not
 do during a call. Instead the SVG is rasterized locally by
@@ -225,6 +228,10 @@ unless it is asked for, and the repository is never the default:
 | `{ source }`                                        | none, the diagram is only in the transcript       | read                                |
 | `{ source, formats: ["svg"] }`                      | an SVG in a private temp directory, path returned | read                                |
 | `{ source, title, save: { dir: "docs/diagrams" } }` | editable D2 plus an embeddable SVG                | write, prompts with the exact files |
+
+In the terminal, the plugin asks before writing workspace files. Decline to keep just the
+preview. This confirmation is separate from any host approval. Noninteractive calls with
+`save` keep their existing behavior.
 
 `save.dir` has no default. There is no directory convention that holds across repositories, so
 the destination has to be named. Only pass `save` when the user asked to keep the diagram. A

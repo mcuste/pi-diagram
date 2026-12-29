@@ -35,6 +35,7 @@ import {
   primeDisplay,
   readPng,
   renderOmpResult,
+  TextComponent,
 } from "@mcuste/pi-diagram-display";
 import { type Static, type TLiteral, type TSchema, type TUnion, Type } from "typebox";
 import { textAsset } from "./assets.js";
@@ -99,7 +100,7 @@ const DiagramFormats = Type.Array(DiagramFormat, {
   minItems: 1,
   uniqueItems: true,
   description:
-    "Artifacts to write and return. Defaults to editable source and SVG; use SVG in documents.",
+    "Omit for previews, including PNG previews. Only specify formats for requested file exports.",
 });
 
 const DiagramSave = Type.Object(
@@ -108,7 +109,7 @@ const DiagramSave = Type.Object(
       minLength: 1,
       maxLength: MAX_DIRECTORY_LENGTH,
       description:
-        "Directory inside the workspace to copy the files into. There is no default: name where diagrams belong in this repository.",
+        "Destination for an explicitly requested workspace export. Never use the workspace as temporary storage.",
     }),
     basename: Type.Optional(
       Type.String({
@@ -121,7 +122,7 @@ const DiagramSave = Type.Object(
   {
     additionalProperties: false,
     description:
-      "Copy the files into the repository. Use it only when the user asked to keep the diagram.",
+      "Omit for previews. Only copy files into the repository if the user explicitly asked to save them there.",
   },
 );
 
@@ -131,8 +132,17 @@ const DiagramParameters = Type.Object(
     title: Type.Optional(DiagramTitle),
     profile: Type.Optional(DiagramProfile),
     render: Type.Optional(DiagramRender),
-    formats: Type.Optional(DiagramFormats),
-    save: Type.Optional(DiagramSave),
+    formats: Type.Optional(
+      Type.Union([Type.Null(), DiagramFormats], {
+        description: "Use null for previews. Only request files for explicit exports.",
+      }),
+    ),
+    save: Type.Optional(
+      Type.Union([Type.Null(), DiagramSave], {
+        description:
+          "Use null for diagrams, previews and PNG links. A directory requests a workspace write.",
+      }),
+    ),
   },
   { additionalProperties: false },
 );
@@ -218,9 +228,11 @@ interface ToolDefinition<TParameters extends TSchema, TDetails> {
     themeOrOptions: DisplayTheme | unknown,
     theme?: DisplayTheme,
   ) => Component;
-  /** Throwing here is the host's signal to render the result its own way. */
   readonly renderResult?: (
-    result: { readonly content: readonly TextContent[]; readonly details: TDetails },
+    result: {
+      readonly content: readonly (TextContent | ImageContent)[];
+      readonly details?: TDetails;
+    },
     options: { readonly expanded: boolean; readonly isPartial: boolean },
     theme: DisplayTheme,
     context?: unknown,
@@ -245,7 +257,7 @@ export interface DiagramExtensionDependencies {
   readonly rasterizer?: SvgRasterizer;
 }
 
-/** Only `save` reaches the repository. Its presence is write intent even when malformed. */
+/** Strict tool clients can require every field, including optional export settings. */
 function approvalFor(args: unknown): ToolApprovalDecision {
   return hasSave(args) ? "write" : "read";
 }
@@ -262,7 +274,7 @@ function approvalDetails(args: unknown): readonly string[] | undefined {
   try {
     const title = ownValue(args, "title");
     const names = parseArtifactNames(
-      { formats: ownValue(args, "formats"), save },
+      { formats: ownValue(args, "formats") ?? undefined, save },
       { title: typeof title === "string" ? title : undefined, hash: "" },
     );
     return workspacePaths(names).map((path) => `Writes ${path}`);
@@ -279,7 +291,7 @@ function readSave(args: unknown): Record<string, unknown> | undefined {
 }
 
 function hasSave(args: unknown): args is Record<string, unknown> {
-  return isRecord(args) && Object.hasOwn(args, "save");
+  return isRecord(args) && Object.hasOwn(args, "save") && args.save !== null;
 }
 
 function isTheme(value: unknown): value is DisplayTheme {
@@ -393,9 +405,10 @@ function expandedLines(details: DiagramToolDetails, displayedAs: DisplayedAs): r
   return displayedAs === "source" ? lines : [...lines, "", details.source];
 }
 
-function displayView(details: DiagramToolDetails): DiagramResultView {
+function displayView(details: DiagramToolDetails, preview: DiagramPreview): DiagramResultView {
   return {
     requested: details.requested,
+    openImage: preview.openImage,
     widthCells: details.widthCells,
     display: { format: details.renderedAs, content: details.textPreview },
     image: details.image,
@@ -434,19 +447,27 @@ export function registerDiagramTools(
       return piDisplay.renderCall(callView(args), theme);
     },
     async execute(_toolCallId, parameters, signal, _onUpdate, context) {
-      const hasTui = context.mode === "tui" || context.hasUI === true;
+      const hasTui =
+        context.mode === "tui" || (context.mode === undefined && context.hasUI === true);
       if (hasTui) {
         await display;
       }
       const drawnHere = context.mode === "tui";
+      const writes = hasTui ? approvalDetails(parameters) : undefined;
+      const previewOnly =
+        writes !== undefined &&
+        (await context.ui?.confirm?.(
+          "Save diagram files to the workspace?",
+          `${writes.join("\n")}\nChoose No for a preview only.`,
+        )) !== true;
       const rendering = await renderDiagram(
         {
           source: parameters.source,
           title: parameters.title,
           profile: parameters.profile,
           render: parameters.render,
-          formats: parameters.formats,
-          save: parameters.save,
+          formats: previewOnly ? undefined : (parameters.formats ?? undefined),
+          save: previewOnly ? undefined : (parameters.save ?? undefined),
           cwd: context.cwd,
           signal,
         },
@@ -454,8 +475,8 @@ export function registerDiagramTools(
         rasterizer,
       );
       const details = detailsFor(parameters, rendering);
-      if (hasTui && (context.mode === "tui" || context.mode === undefined)) {
-        await preview.update(context, displayView(details));
+      if (hasTui) {
+        await preview.update(context, displayView(details, preview));
       }
       const attach =
         piImages &&
@@ -466,7 +487,11 @@ export function registerDiagramTools(
       const content: (TextContent | ImageContent)[] = [
         {
           type: "text",
-          text: contentFor(rendering, drawnHere, !!attach && details.requested === "image"),
+          text:
+            contentFor(rendering, drawnHere, !!attach && details.requested === "image") +
+            (previewOnly
+              ? "\nPreview only. No workspace files were written. Do not retry the save or run cleanup."
+              : ""),
         },
       ];
       if (attach)
@@ -479,7 +504,14 @@ export function registerDiagramTools(
     },
     renderResult(result, options, theme, context) {
       const details = result.details;
-      const view = displayView(details);
+      if (details?.language !== "d2") {
+        const message =
+          result.content.find((block) => block.type === "text")?.text || "Diagram unavailable.";
+        return preview.native
+          ? preview.native.jsx("text", { spans: [{ t: message }] })
+          : new TextComponent(message);
+      }
+      const view = displayView(details, preview);
       if (preview.native) return renderOmpResult(preview.native, view);
       const displayContext = piDisplay.resolveContext(details, options, context);
       return piDisplay.renderResult(view, options, theme, displayContext);

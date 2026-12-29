@@ -36,6 +36,7 @@ export interface DiagramResultView {
   readonly widthCells: number;
   readonly display: DisplayText;
   readonly image: DisplayImage | undefined;
+  readonly openImage: (image: DisplayImage) => void;
   readonly title: string | undefined;
   readonly notes: readonly string[];
   readonly details: (displayedAs: DisplayedAs) => readonly string[];

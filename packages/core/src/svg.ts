@@ -3,7 +3,9 @@ import { DOMParser, type Element, XMLSerializer } from "@xmldom/xmldom";
 const MAX_SVG_BYTES = 1024 * 1024;
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 const SAFE_ELEMENTS: ReadonlySet<string> = new Set([
+  "circle",
   "defs",
+  "ellipse",
   "g",
   "marker",
   "mask",

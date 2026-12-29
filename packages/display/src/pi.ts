@@ -1,4 +1,3 @@
-import { basename } from "node:path";
 import type {
   DiagramDisplay,
   DiagramResultView,
@@ -8,11 +7,10 @@ import type {
 import {
   createImage,
   diagramRows,
-  hyperlink,
   imagesSupported,
   PREVIEW_MAX_HEIGHT_CELLS,
   PREVIEW_MAX_WIDTH_CELLS,
-  piImageLink,
+  pngLink,
   renderCall,
   StackComponent,
   TextComponent,
@@ -99,30 +97,21 @@ function renderPiResult(
   const muted = (text: string): void => {
     container.addChild(new TextComponent(theme.fg("muted", text)));
   };
-  const { url, plain } = piImageLink(view.image);
+  const link = pngLink(view);
 
   if (view.title !== undefined) {
-    line(picture && url ? hyperlink(view.title, url) : view.title);
+    line(view.title);
   }
   if (picture === undefined) {
     container.addChild({
       render: (width) => diagramRows(view, width).map((row) => theme.fg("toolOutput", row)),
       invalidate() {},
     });
-    if (url && view.image) muted(`Open PNG: ${hyperlink(basename(view.image.path), url)}`);
-    if (hint !== undefined && !wantsImage) {
-      muted(hint);
-    }
   } else {
     container.addChild(picture);
-    if (view.title === undefined && url !== undefined && view.image !== undefined) {
-      muted(hyperlink(basename(view.image.path), url));
-    }
-    if (hint !== undefined) {
-      muted(hint);
-    }
   }
-  if (plain) container.addChild(plain);
+  if (link) container.addChild(link);
+  if (hint !== undefined && (picture || !wantsImage)) muted(hint);
 
   const footer = [
     ...notes,

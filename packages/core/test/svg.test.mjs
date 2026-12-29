@@ -8,6 +8,14 @@ const MULTILINE_SVG =
   '<text x="10" y="10" text-anchor="middle"><tspan x="10" dy="0">line one</tspan>' +
   '<tspan x="10" dx="1" dy="18">line two</tspan></text></svg>';
 
+test("round shapes cannot execute handlers or load remote resources", () => {
+  for (const shape of ["circle", "ellipse"]) {
+    for (const attr of ['onload="alert(1)"', 'fill="url(https://example.com/image)"']) {
+      assert.throws(() => parseSafeSvg(`<svg><${shape} ${attr}/></svg>`), SvgOutputError);
+    }
+  }
+});
+
 test("a well formed SVG document is accepted and serialized with its SVG namespace", () => {
   assert.equal(parseSafeSvg(`  ${VALID_SVG}\n`), VALID_SVG);
   assert.equal(

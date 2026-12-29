@@ -44,6 +44,38 @@ async function draw(name, render) {
   return renderDiagram({ source, ...(render ? { render } : {}) }, new D2Cli());
 }
 
+test("sequence previews with circular arrows and actors produce a PNG without a save prompt", async () => {
+  const diagram = await tool();
+  for (const profile of ["explain", "architecture"]) {
+    const result = await diagram.execute(
+      "sequence",
+      {
+        source: `shape: sequence_diagram
+agent: {shape: circle}
+agent -> plugin: request
+plugin -> renderer: draw {target-arrowhead.shape: circle}
+renderer -> plugin: PNG
+plugin -> agent: preview`,
+        title: "Plugin sequence",
+        profile,
+        render: "auto",
+        formats: null,
+        save: null,
+      },
+      undefined,
+      undefined,
+      {
+        cwd: process.cwd(),
+        mode: "tui",
+        ui: { confirm: () => assert.fail("unexpected save prompt") },
+      },
+    );
+    assert.ok(result.details.image, JSON.stringify(result.details.notes));
+    assert.equal(result.details.outputs, undefined);
+    assert.match(result.details.textPreview, /plugin/);
+  }
+});
+
 test("every diagram fixture renders to Unicode box drawing", async () => {
   const names = (await readdir(fixtures)).filter((name) => name.endsWith(".d2"));
   assert.ok(names.length >= 8, `expected a fixture matrix, found ${names.length}`);
@@ -368,6 +400,79 @@ test("a txt sidecar holds the same drawing shown in the transcript", async () =>
     assert.match(written, BOX_DRAWING);
   } finally {
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("interactive previews never create or replace workspace files without confirmation", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "pi-diagram-confirm-"));
+  try {
+    const diagram = await tool();
+    const source = await fixture("flow.d2");
+    const args = {
+      source,
+      title: "Flow",
+      formats: ["svg", "png"],
+      save: { dir: ".", basename: "plugin-flow" },
+    };
+    for (const host of [{ mode: "tui" }, { hasUI: true }]) {
+      const prompts = [];
+      const ui = {
+        confirm: async (_, message) => {
+          prompts.push(message);
+          return false;
+        },
+      };
+      const draw = (params, context) =>
+        diagram.execute("preview", params, undefined, undefined, { cwd, ...host, ...context });
+      await draw({ source }, { ui });
+      const preview = await draw(
+        {
+          source,
+          title: "Sequence preview",
+          profile: "explain",
+          render: "auto",
+          formats: null,
+          save: null,
+        },
+        { ui },
+      );
+      assert.match(preview.details.textPreview, BOX_DRAWING);
+      assert.ok(preview.details.image);
+      assert.equal(preview.details.outputs, undefined);
+      assert.deepEqual(await readdir(cwd), []);
+      assert.deepEqual(prompts, []);
+      for (const context of [{ ui }, {}]) {
+        const result = await draw(args, context);
+        assert.ok(result.details.image);
+        assert.match(result.details.textPreview, BOX_DRAWING);
+        assert.equal(result.details.outputs, undefined);
+        assert.match(result.content[0].text, /No workspace files were written/);
+        assert.deepEqual(await readdir(cwd), []);
+      }
+      assert.match(prompts[0], /plugin-flow\.svg\nWrites plugin-flow\.png/);
+    }
+    const saved = await diagram.execute("save", args, undefined, undefined, {
+      cwd,
+      mode: "tui",
+      ui: { confirm: async () => true },
+    });
+    assert.equal(saved.details.outputs.location, "workspace");
+    assert.deepEqual((await readdir(cwd)).sort(), ["plugin-flow.png", "plugin-flow.svg"]);
+    const svg = await readFile(join(cwd, "plugin-flow.svg"), "utf8");
+    await diagram.execute(
+      "replace",
+      { ...args, source: "other -> diagram" },
+      undefined,
+      undefined,
+      {
+        cwd,
+        mode: "tui",
+        ui: { confirm: async () => false },
+      },
+    );
+    assert.equal(await readFile(join(cwd, "plugin-flow.svg"), "utf8"), svg);
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
   }
 });
 

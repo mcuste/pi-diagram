@@ -34,7 +34,6 @@ interface ImageOptions {
 interface TuiModule {
   readonly getCapabilities?: () => unknown;
   readonly TERMINAL?: unknown;
-  readonly hyperlink?: (text: string, url: string) => string;
   readonly truncateToWidth?: (text: string, width: number, ellipsis?: string) => string;
   readonly Image: new (
     base64Data: string,
@@ -176,13 +175,27 @@ function panels(rows: string[], width: number): string[] {
 
 export class StackComponent implements Component {
   private readonly children: Component[] = [];
+  private link?: PngLink;
+  private linkRow = 0;
 
   addChild(child: Component): void {
     this.children.push(child);
+    if (child instanceof PngLink) this.link = child;
   }
 
   render(width: number): string[] {
-    return this.children.flatMap((child) => child.render(width));
+    const rows: string[] = [];
+    for (const child of this.children) {
+      if (child === this.link) this.linkRow = rows.length;
+      rows.push(...child.render(width));
+    }
+    return rows;
+  }
+
+  handleMouse(event: { type: string; button: string; x: number; y: number }) {
+    if (event.button !== "left" || !this.link?.contains(event.x, event.y - this.linkRow)) return;
+    if (event.type === "click") this.link.open();
+    if (event.type === "press" || event.type === "click") return { handled: true };
   }
 
   invalidate(): void {
@@ -281,42 +294,61 @@ export function createImage(
   }
 }
 
-export function imageUrl(image: DisplayImage): string | undefined {
-  return isSessionArtifactPath(image.path) && existsSync(image.path)
-    ? pathToFileURL(image.path).href
-    : undefined;
+export function pngLink(view: DiagramResultView): PngLink | undefined {
+  const { image } = view;
+  if (!image || !isSessionArtifactPath(image.path) || !existsSync(image.path)) return;
+  return new PngLink(pathToFileURL(image.path).href, () => view.openImage(image));
 }
 
-export function piImageLink(image: DisplayImage | undefined): {
-  url?: string;
-  plain?: Component;
-} {
-  const url = image && imageUrl(image);
-  if (!url) return {};
-  if (tui && capabilities(tui)?.hyperlinks) return { url };
-  return {
-    plain: {
-      render(width) {
-        const rows: string[] = [];
-        if (width < 1) return rows;
-        for (let start = 0; start < url.length; start += width) {
-          rows.push(url.slice(start, start + width));
-        }
-        return rows;
-      },
-      invalidate() {},
-    },
-  };
-}
+class PngLink implements Component {
+  private readonly label: string;
+  private width = 0;
+  private pressed = false;
 
-export function hyperlink(text: string, url: string): string {
-  return tui?.hyperlink?.(text, url) ?? `\x1b]8;;${url}\x1b\\${text}\x1b]8;;\x1b\\`;
+  constructor(
+    private readonly url: string,
+    readonly open: () => void,
+  ) {
+    this.label = `Open PNG: ${url}`;
+  }
+
+  height(width: number): number {
+    return width > 0 ? Math.ceil(this.label.length / width) : 0;
+  }
+
+  render(width: number): string[] {
+    this.width = width;
+    if (width < 1) return [];
+    const osc = !tui || capabilities(tui)?.hyperlinks !== false;
+    const rows = [];
+    for (let start = 0; start < this.label.length; start += width) {
+      const text = `\x1b[4m${this.label.slice(start, start + width)}\x1b[24m`;
+      rows.push(osc ? `\x1b]8;;${this.url}\x1b\\${text}\x1b]8;;\x1b\\` : text);
+    }
+    return rows;
+  }
+
+  contains(x: number, y: number): boolean {
+    return x >= 0 && x < this.width && y >= 0 && y * this.width + x < this.label.length;
+  }
+
+  onMouse(event: { action: string; button: string; col: number; row: number }): boolean {
+    const hit = event.button === "left" && this.contains(event.col, event.row);
+    const clicked = this.pressed && hit && event.action === "release";
+    this.pressed = hit && event.action === "press";
+    if (clicked) this.open();
+    return clicked || this.pressed;
+  }
+
+  invalidate(): void {
+    this.pressed = false;
+  }
 }
 
 export function renderCall(view: DiagramCallView, theme: DisplayTheme): Component {
   const metadata = [
     view.profile,
-    view.saveDirectory === undefined ? undefined : `saving into ${view.saveDirectory}`,
+    view.saveDirectory === undefined ? undefined : `save requested: ${view.saveDirectory}`,
   ]
     .filter((value): value is string => value !== undefined)
     .join(", ");

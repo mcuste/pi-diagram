@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Ask before writing diagram files in interactive sessions. Declining keeps the preview.
+- Render circular arrows and actors in sequence diagrams. Show the error text when rendering fails.
+- Show a copyable PNG URL in Pi and OMP. Click it where the host supports mouse input,
+  or press `o` in the Ctrl+O preview to open the local image.
+
 ## [0.9.0] - 2026-12-29
 
 ### Changed

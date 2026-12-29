@@ -1,5 +1,7 @@
 Draw a D2 diagram in the terminal. Use it when connected parts, order, data, or state are clearer as a picture than prose. Include only what answers the question.
 
+For a normal diagram, omit `save` and `formats`. If all fields are required, use `render: "auto"`, `formats: null`, `save: null`. This shows Unicode, a PNG link and a Ctrl+O preview without writing to the workspace.
+
 ## Selection
 
 - `c4`: users, external systems, separately running programs or services, or major modules
@@ -29,6 +31,4 @@ Do not use `@` imports, `icon`, `link`, `shape: image`, or `|...|` labels. Do no
 
 Use 5 to 15 nodes. The `dependency` profile can use up to 25. Split larger diagrams.
 
-Use `save` only when the user asks to keep the diagram.
-
-Leave `render` and `formats` unset unless the user asks for another method. The default shows Unicode with a PNG link. Ctrl+O previews the latest PNG in Pi and OMP. Editable D2 plus SVG are saved by default. Embed or copy the SVG into documents.
+Set `render` only for an explicit display preference. Set `formats` only for requested exports. Use `save` only if the user explicitly requests workspace files. Only then do the export formats default to editable D2 and SVG. Never create or remove workspace files for a preview.

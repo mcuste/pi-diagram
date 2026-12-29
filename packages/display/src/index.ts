@@ -19,5 +19,6 @@ export {
   primeDisplay,
   readPng,
   renderCall as renderDiagramCall,
+  TextComponent,
   tuiSpecifier,
 } from "./shared.js";

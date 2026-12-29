@@ -1,11 +1,13 @@
+import { execFile } from "node:child_process";
+import { lstatSync } from "node:fs";
 import { basename } from "node:path";
-import { safeErrorMessage } from "@mcuste/pi-diagram-core";
-import type { DiagramResultView, DisplayTheme } from "./contracts.js";
+import { isSessionArtifactPath, safeErrorMessage } from "@mcuste/pi-diagram-core";
+import type { DiagramResultView, DisplayImage, DisplayTheme } from "./contracts.js";
 import { loadOmpUi, type NativeUi, renderOmpResult } from "./omp.js";
 import {
   createImage,
-  hyperlink,
-  piImageLink,
+  pngLink,
+  readPng,
   StackComponent,
   TextComponent,
   UNBOUNDED_WIDTH_CELLS,
@@ -16,7 +18,10 @@ interface PreviewUi {
   onTerminalInput(listener: (data: string) => { consume: boolean } | undefined): () => void;
   custom(
     factory: (
-      host: { terminal?: { rows: number }; size?: () => { rows: number } },
+      host: {
+        terminal?: { rows: number; columns: number };
+        size?: () => { rows: number; cols: number };
+      },
       theme: DisplayTheme,
       keys: unknown,
       done: () => void,
@@ -35,10 +40,40 @@ export class DiagramPreview {
   private unsubscribe?: () => void;
   private open = false;
   native: NativeUi | undefined;
+  private ui?: PreviewUi;
+
+  readonly openImage = (image: DisplayImage): void => {
+    const warn = () =>
+      this.ui?.notify("Cannot open the PNG. Copy its file URL into your browser.", "warning");
+    try {
+      // Only a local PNG from this session may reach the system viewer.
+      if (
+        !isSessionArtifactPath(image.path) ||
+        !image.path.endsWith(".png") ||
+        !lstatSync(image.path).isFile()
+      ) {
+        warn();
+        return;
+      }
+      readPng(image);
+      const command =
+        process.platform === "darwin"
+          ? "open"
+          : process.platform === "win32"
+            ? "explorer.exe"
+            : "xdg-open";
+      execFile(command, [image.path], (error) => {
+        if (error) warn();
+      });
+    } catch {
+      warn();
+    }
+  };
 
   async update(context: { ui?: unknown }, view: DiagramResultView): Promise<void> {
     const ui = context.ui as PreviewUi | undefined;
     if (!ui?.onTerminalInput || !ui.custom) return;
+    this.ui = ui;
     if (typeof Reflect.get(context, "setInterval") === "function" && !this.native) {
       try {
         this.native = await loadOmpUi();
@@ -57,32 +92,38 @@ export class DiagramPreview {
         .custom(
           (host, theme, _keys, done) => {
             if (this.native && host.size) {
-              return renderOmpResult(this.native, view, { rows: host.size().rows, close: done });
+              return renderOmpResult(this.native, view, { ...host.size(), close: done });
             }
             const body = new StackComponent();
-            const { url, plain } = piImageLink(image);
+            const link = pngLink(view);
             const label = view.title ?? basename(image.path);
-            body.addChild(
-              new TextComponent(`${url ? hyperlink(label, url) : label} · Ctrl+O or Esc to close`),
-            );
-            if (plain) body.addChild(plain);
+            body.addChild(new TextComponent(label));
+            const linkRows = link?.height(host.terminal?.columns ?? 80) ?? 0;
             const picture = createImage(
               image,
               theme,
               {},
               {
                 maxWidthCells: UNBOUNDED_WIDTH_CELLS,
-                maxHeightCells: Math.max(1, (host.terminal?.rows ?? 22) - 3),
+                maxHeightCells: Math.max(1, (host.terminal?.rows ?? 22) - 3 - linkRows),
                 filename: image.path,
               },
             );
             body.addChild(
               picture ?? new TextComponent("This terminal cannot display inline images."),
             );
+            if (link) body.addChild(link);
+            body.addChild(
+              new TextComponent(
+                link ? "O: open PNG · Ctrl+O or Esc to close" : "Ctrl+O or Esc to close",
+              ),
+            );
             return {
               render: (width: number) => body.render(width),
+              handleMouse: body.handleMouse.bind(body),
               invalidate: () => body.invalidate(),
               handleInput(data: string) {
+                if (data === "o" || data === "\x1b[111u") link?.open();
                 if (CTRL_O.includes(data) || data === "\x1b" || data === "\x1b[27u") done();
               },
             };
