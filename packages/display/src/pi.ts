@@ -1,22 +1,26 @@
-import { isRecord } from "@mcuste/pi-diagram-core";
+import { basename } from "node:path";
 import type {
-  Component,
   DiagramDisplay,
   DiagramResultView,
-  DisplayImage,
   DisplayTheme,
   RenderOptions,
 } from "./contracts.js";
 import {
-  chooseImage,
   createImage,
-  createPreviewImage,
-  fallbackState,
-  pngLink,
-  ResultComponent,
+  diagramRows,
+  hyperlink,
+  imagesSupported,
+  PREVIEW_MAX_HEIGHT_CELLS,
+  PREVIEW_MAX_WIDTH_CELLS,
+  piImageLink,
   renderCall,
+  StackComponent,
+  TextComponent,
   UNBOUNDED_WIDTH_CELLS,
 } from "./shared.js";
+
+const IMAGE_UNAVAILABLE_WARNING = "This terminal cannot display inline images.";
+const fallbackStates = new WeakMap<object, Record<string, unknown>>();
 
 interface PiContext {
   readonly showImages: boolean;
@@ -25,17 +29,30 @@ interface PiContext {
 
 export const piDisplay: DiagramDisplay<PiContext> = {
   resolveContext(key, _options, rawContext) {
-    const record = isRecord(rawContext) ? rawContext : undefined;
+    const record =
+      typeof rawContext === "object" && rawContext !== null
+        ? (rawContext as Record<string, unknown>)
+        : undefined;
     const hostState = record?.state;
+    let state =
+      typeof hostState === "object" && hostState !== null
+        ? (hostState as Record<string, unknown>)
+        : fallbackStates.get(key);
+    if (state === undefined) {
+      state = {};
+      fallbackStates.set(key, state);
+    }
     return {
       showImages: typeof record?.showImages === "boolean" ? record.showImages : true,
-      state: isRecord(hostState) ? hostState : fallbackState(key),
+      state,
     };
   },
 
   renderCall,
 
-  renderResult: renderPiResult,
+  renderResult(view, options, theme, context) {
+    return renderPiResult(view, options, theme, context);
+  },
 };
 
 function renderPiResult(
@@ -43,60 +60,80 @@ function renderPiResult(
   options: RenderOptions,
   theme: DisplayTheme,
   context: PiContext,
-): ResultComponent {
-  const wantsImage = view.requested === "image";
-  const showSource = view.requested === "auto" && options.expanded;
-  const { picture, notes } = chooseImage(
-    view,
-    wantsImage,
-    (image) => drawImage(image, theme, context.state, options.expanded),
-    context.showImages ? undefined : "Inline images are disabled in this view.",
-  );
+): StackComponent {
+  const wantsImage = view.requested === "image" || (view.requested === "auto" && options.expanded);
+  const canShowImage =
+    wantsImage && view.image !== undefined && context.showImages && imagesSupported() === true;
+  const picture =
+    canShowImage && view.image !== undefined
+      ? createImage(
+          view.image,
+          theme,
+          context.state,
+          options.expanded
+            ? {
+                maxWidthCells: UNBOUNDED_WIDTH_CELLS,
+                maxHeightCells: UNBOUNDED_WIDTH_CELLS,
+                filename: view.image.path,
+              }
+            : {
+                maxWidthCells: PREVIEW_MAX_WIDTH_CELLS,
+                maxHeightCells: PREVIEW_MAX_HEIGHT_CELLS,
+                filename: view.image.path,
+              },
+        )
+      : undefined;
+  const warning =
+    wantsImage && view.image !== undefined && !canShowImage
+      ? context.showImages
+        ? IMAGE_UNAVAILABLE_WARNING
+        : "Inline images are disabled in this view."
+      : undefined;
+  const notes =
+    warning === undefined || view.notes.includes(warning) ? view.notes : [...view.notes, warning];
   const hint = piHint(view, options, picture !== undefined);
-  const container = new ResultComponent(theme);
-  const link = view.image === undefined ? undefined : pngLink(view.image);
+  const container = new StackComponent();
+  const line = (text: string): void => {
+    container.addChild(new TextComponent(theme.fg("toolOutput", text)));
+  };
+  const muted = (text: string): void => {
+    container.addChild(new TextComponent(theme.fg("muted", text)));
+  };
+  const { url, plain } = piImageLink(view.image);
 
   if (view.title !== undefined) {
-    container.line(view.title);
+    line(picture && url ? hyperlink(view.title, url) : view.title);
   }
   if (picture === undefined) {
-    container.line(showSource ? view.source : view.display.content);
+    container.addChild({
+      render: (width) => diagramRows(view, width).map((row) => theme.fg("toolOutput", row)),
+      invalidate() {},
+    });
+    if (url && view.image) muted(`Open PNG: ${hyperlink(basename(view.image.path), url)}`);
     if (hint !== undefined && !wantsImage) {
-      container.muted(hint);
+      muted(hint);
     }
   } else {
     container.addChild(picture);
+    if (view.title === undefined && url !== undefined && view.image !== undefined) {
+      muted(hyperlink(basename(view.image.path), url));
+    }
     if (hint !== undefined) {
-      container.muted(hint);
+      muted(hint);
     }
   }
-  if (link !== undefined) container.addChild(link);
+  if (plain) container.addChild(plain);
 
   const footer = [
     ...notes,
     ...(options.expanded
-      ? view.details(showSource ? "source" : picture === undefined ? view.display.format : "image")
+      ? view.details(picture === undefined ? view.display.format : "image")
       : []),
   ];
   if (footer.length > 0) {
-    container.line(footer.join("\n"));
+    line(footer.join("\n"));
   }
   return container;
-}
-
-/** Expanded fills the terminal; collapsed keeps the row short. */
-function drawImage(
-  image: DisplayImage,
-  theme: DisplayTheme,
-  state: Record<string, unknown>,
-  expanded: boolean,
-): Component | undefined {
-  return expanded
-    ? createImage(image, theme, state, {
-        maxWidthCells: UNBOUNDED_WIDTH_CELLS,
-        maxHeightCells: UNBOUNDED_WIDTH_CELLS,
-      })
-    : createPreviewImage(image, theme, state);
 }
 
 function piHint(
@@ -104,8 +141,11 @@ function piHint(
   options: RenderOptions,
   imageShown: boolean,
 ): string | undefined {
-  if (view.requested === "auto") {
-    return options.expanded ? "Ctrl+O: show diagram" : "Ctrl+O: view D2 source";
+  if (view.requested === "auto" && !options.expanded && view.image !== undefined) {
+    return "Ctrl+O: view PNG";
+  }
+  if (view.requested === "auto" && options.expanded && imageShown) {
+    return "Ctrl+O: show Unicode";
   }
   if (view.requested === "image" && imageShown) {
     return options.expanded ? "Ctrl+O: fit image" : "Ctrl+O: zoom image";

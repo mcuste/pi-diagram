@@ -31,4 +31,4 @@ Use 5 to 15 nodes. The `dependency` profile can use up to 25. Split larger diagr
 
 Use `save` only when the user asks to keep the diagram.
 
-Leave `render` and `formats` unset unless the user asks for another method. The default prepares Unicode and PNG. Editable D2 plus SVG are saved by default. Embed or copy the SVG into documents.
+Leave `render` and `formats` unset unless the user asks for another method. The default shows Unicode with a PNG link. Ctrl+O previews the latest PNG in Pi and OMP. Editable D2 plus SVG are saved by default. Embed or copy the SVG into documents.

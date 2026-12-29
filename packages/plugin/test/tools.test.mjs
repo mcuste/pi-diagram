@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { PROFILE_NAMES, TextRenderUnavailableError } from "@mcuste/pi-diagram-d2";
+import { diagramRows } from "@mcuste/pi-diagram-display";
 import { Value } from "typebox/value";
 import { HostRegion } from "../../../test/fixtures/host-region.mjs";
 import { png } from "../../../test/fixtures/png.mjs";
@@ -18,10 +19,11 @@ const TOOL_DESCRIPTION = (
 
 await primeDiagramDescription();
 
-function register(renderer, rasterizer) {
+function register(renderer, rasterizer, on) {
   const tools = new Map();
   registerDiagramTools(
     {
+      on,
       registerTool(definition) {
         tools.set(definition.name, definition);
       },
@@ -261,14 +263,6 @@ function drawInTui(diagram, parameters) {
   });
 }
 
-function drawInOmp(diagram, parameters, context = {}) {
-  return diagram.execute("call-1", parameters, undefined, () => {}, {
-    cwd: process.cwd(),
-    hasUI: true,
-    ...context,
-  });
-}
-
 test("the waiting row names the diagram, not its source", async () => {
   const { primeDisplay } = await import("@mcuste/pi-diagram-display");
   await primeDisplay();
@@ -315,6 +309,7 @@ test("the collapsed default stays Unicode where images are supported", async () 
       .join("\n");
     assert.match(drawn, /┌/);
     assert.equal(drawn.includes("\x1b_G"), false);
+    assert.match(drawn, /Ctrl\+O: view PNG/);
   });
 });
 
@@ -353,7 +348,7 @@ test("startup detects host image rendering before the first TUI tool call", asyn
     );
 
     const script = [
-      `import piDiagram from ${JSON.stringify(new URL("../dist/extension.js", import.meta.url).href)};`,
+      `import piDiagram from ${JSON.stringify(new URL("../dist/index.js", import.meta.url).href)};`,
       "const tools = new Map();",
       "await piDiagram({ registerTool(tool) { tools.set(tool.name, tool); } });",
       'if (!tools.has("diagram")) throw new Error("startup did not register the tool");',
@@ -396,7 +391,77 @@ test("the diagram is in the content when the host has to print it", async () => 
   }
 });
 
-test("Ctrl+O replaces the default Unicode diagram with its D2 definition", async () => {
+test("Pi serves PNGs to clients and edits only the matching projected tool results", async () => {
+  const hooks = new Map();
+  const tool = register(createRenderer(), createRasterizer(), (name, handler) => {
+    hooks.set(name, handler);
+    return () => hooks.delete(name);
+  });
+  const sessionManager = {
+    buildSessionProjection() {
+      throw new Error("Pi owns projection");
+    },
+  };
+  const draw = (mode, render, manager = sessionManager) =>
+    tool.execute("call", { source: "a -> b", render }, undefined, undefined, {
+      cwd: process.cwd(),
+      mode,
+      sessionManager: manager,
+    });
+  const results = [];
+  for (const mode of ["rpc", "json", "print"]) {
+    for (const render of [undefined, "image", "unicode", "source"]) {
+      const result = await draw(mode, render);
+      if (render === "unicode" || render === "source") {
+        assert.deepEqual(
+          result.content.map((block) => block.type),
+          ["text"],
+        );
+        assert.equal(result.content[0].text, render === "source" ? "a -> b" : UNICODE_DIAGRAM);
+        continue;
+      }
+      assert.equal(result.content[0].text.includes(UNICODE_DIAGRAM), render !== "image");
+      assert.deepEqual(result.content[1], {
+        type: "image",
+        mimeType: "image/png",
+        data: await readFile(result.details.image.path, "base64"),
+      });
+      results.push({ ...result, role: "toolResult", toolName: "diagram" });
+    }
+  }
+  for (const result of [await draw("tui"), await draw("rpc", "auto", {}), await draw(undefined)]) {
+    assert.deepEqual(
+      result.content.map((block) => block.type),
+      ["text"],
+    );
+  }
+  const other = { ...results[0], toolName: "read" };
+  const prior = { type: "custom", customType: "other" };
+  const messages = [results[0], other, results[1], results[2]];
+  const contextEntries = messages.map((message, id) => ({
+    sourceEntry: { id: String(id) },
+    messages: [message],
+  }));
+  const { entries } = hooks.get("turn_end")({
+    entries: [prior],
+    toolResultEntryIds: ["2", "1", "0"],
+    context: { contextEntries },
+  });
+  assert.deepEqual(entries, [
+    prior,
+    ...["0", "2"].map((targetId) => ({
+      type: "context_edit",
+      targetId,
+      replacement: { content: [messages[targetId].content[0]] },
+    })),
+  ]);
+  const recovered = hooks.get("context")({ messages });
+  assert.equal(recovered.messages[0].content.length, 1);
+  assert.equal(recovered.messages[1], other);
+  assert.equal(messages[0].content[1].type, "image");
+});
+
+test("Ctrl+O replaces Unicode with the PNG zoom and adds details", async () => {
   const { primeDisplay } = await import("@mcuste/pi-diagram-display");
   await primeDisplay();
   const tool = registerWithRasterizer();
@@ -409,14 +474,19 @@ test("Ctrl+O replaces the default Unicode diagram with its D2 definition", async
       .join("\n");
     assert.match(collapsed, /┌/);
     assert.equal(collapsed.includes("\x1b_G"), false);
+    assert.match(collapsed, /Ctrl\+O: view PNG/);
     assert.doesNotMatch(collapsed, /a -> b/);
 
     const expanded = tool
       .renderResult(result, { expanded: true }, theme, context)
       .render(120)
       .join("\n");
-    assert.equal(expanded.includes("┌"), false);
-    assert.equal(expanded.includes("\x1b_G"), false);
+    assert.ok(expanded.includes("\x1b_G"), expanded);
+    assert.match(expanded, /Ctrl\+O: show Unicode/);
+    assert.match(
+      expanded,
+      /Default view Unicode; shown as an image, profile explain, D2 v0\.8\.1-HEAD/,
+    );
     assert.match(expanded, /a -> b/);
   });
 });
@@ -480,7 +550,7 @@ test("expanded tall PNGs fill the terminal width", async () => {
   const tool = register(createRenderer(), createRasterizer({ heightPx: 2400 }));
 
   await withCapabilities({ images: "kitty" }, async () => {
-    const result = await drawInTui(tool, { source: "a -> b", render: "image" });
+    const result = await drawInTui(tool, { source: "a -> b" });
     const expanded = tool
       .renderResult(result, { expanded: true }, theme, { showImages: true, state: {} })
       .render(120)
@@ -538,134 +608,73 @@ test("a missing PNG falls back to Unicode without image details or controls", as
   });
 });
 
-test("OMP opens a fitted PNG overlay without purging other images", async () => {
-  const { primeDisplay } = await import("@mcuste/pi-diagram-display");
-  await primeDisplay();
-  const text = ["┌────┐", ...Array.from({ length: 29 }, (_, index) => `row ${index + 2}`)].join(
-    "\n",
-  );
-  const tool = register(createRenderer(text), createRasterizer());
-  let expanded = false;
-  let tick;
+test("Ctrl+O previews the latest PNG without putting bytes into tool content", async () => {
+  const tool = registerWithRasterizer();
+  const listeners = new Set();
   const overlays = [];
   const ui = {
-    getToolsExpanded: () => expanded,
-    setToolsExpanded: (value) => {
-      expanded = value;
+    onTerminalInput(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
     },
-    custom: (factory, options) => {
+    custom(factory, options) {
       const deferred = Promise.withResolvers();
       overlays.push({ factory, options, ...deferred });
       return deferred.promise;
     },
   };
-  const result = await withCapabilities({ images: "kitty" }, () =>
-    drawInOmp(tool, { source: "a -> b" }, { ui, setInterval: (callback) => (tick = callback) }),
-  );
-
+  const draw = (args) =>
+    tool.execute("preview", args, undefined, undefined, { cwd: process.cwd(), mode: "tui", ui });
   await withCapabilities({ images: "kitty", hyperlinks: true }, async () => {
-    const transcript = tool
-      .renderResult(result, { expanded: false }, theme, { source: "a -> b" })
-      .render(120)
-      .join("\n");
-    assert.match(transcript, /row 30/);
-    assert.match(transcript, /Ctrl\+O: view latest PNG/);
-    assert.equal(overlays.length, 0);
-
-    expanded = true;
-    tick();
-    const shown = overlays.at(-1);
-    assert.deepEqual(shown.options, {
-      overlay: true,
-      overlayOptions: {
-        fullscreen: true,
-        width: "100%",
-        maxHeight: "100%",
-        margin: 0,
-      },
-    });
-    let cleared = 0;
-    const overlay = shown.factory(
-      { terminal: { rows: 40 }, clearInlineImages: () => cleared++ },
-      theme,
-      { matches: (data, action) => data === "\x0f" && action === "app.tools.expand" },
-      shown.resolve,
+    await draw({ source: "a -> b", title: "First" });
+    const result = await draw({ source: "b -> c", title: "Latest" });
+    assert.deepEqual(
+      result.content.map((block) => block.type),
+      ["text"],
     );
-    const lines = overlay.render(120);
-    const png = lines.join("\n");
-    assert.match(png, /Ctrl\+O or Esc to close/);
-    assert.doesNotMatch(png, /cannot display inline images/);
-    assert.ok(lines.length <= 40, String(lines.length));
-
-    overlay.handleInput("\x0f");
-    await shown.promise;
-    await Promise.resolve();
-    assert.equal(cleared, 0);
-    assert.equal(expanded, false);
+    assert.equal(listeners.size, 1);
+    const [handle] = listeners;
+    assert.equal(handle("x"), undefined);
+    for (const key of ["\x0f", "\x1b"]) {
+      assert.equal(handle("\x0f").consume, true);
+      const shown = overlays.at(-1);
+      const overlay = shown.factory({ terminal: { rows: 40 } }, theme, {}, shown.resolve);
+      const lines = overlay.render(120);
+      assert.match(lines.join("\n"), /Latest/);
+      assert.ok(lines.join("").includes("\x1b_G"));
+      assert.ok(lines.length <= 40);
+      overlay.handleInput(key);
+      await shown.promise;
+      await Promise.resolve();
+    }
+    await draw({ source: "a -> b", render: "unicode" });
+    assert.equal(listeners.size, 0);
   });
 });
 
-test("OMP opens the most recent diagram overlay", async () => {
+test("unsupported terminals report the PNG limitation only after Ctrl+O", async () => {
   const { primeDisplay } = await import("@mcuste/pi-diagram-display");
   await primeDisplay();
   const tool = registerWithRasterizer();
-  let expanded = false;
-  let tick;
-  const overlays = [];
-  const ui = {
-    getToolsExpanded: () => expanded,
-    setToolsExpanded: (value) => {
-      expanded = value;
-    },
-    custom: (factory, options) => {
-      const deferred = Promise.withResolvers();
-      overlays.push({ factory, options, ...deferred });
-      return deferred.promise;
-    },
-  };
-  const context = { ui, setInterval: (callback) => (tick = callback) };
-  await drawInOmp(tool, { source: "a -> b", title: "First diagram" }, context);
-  await drawInOmp(tool, { source: "a -> b", title: "Latest diagram" }, context);
-
-  await withCapabilities({ images: "kitty" }, async () => {
-    expanded = true;
-    tick();
-    const shown = overlays.at(-1);
-    const overlay = shown.factory(
-      { terminal: { rows: 40 } },
-      theme,
-      { matches: () => false },
-      shown.resolve,
-    );
-    assert.match(overlay.render(120).join("\n"), /Latest diagram/);
-    overlay.handleInput("\x1b");
-    await shown.promise;
-  });
-});
-
-test("explicit image requests report unsupported inline images", async () => {
-  const { primeDisplay } = await import("@mcuste/pi-diagram-display");
-  await primeDisplay();
-  const tool = registerWithRasterizer();
-  const result = await drawInTui(tool, { source: "a -> b", render: "image" });
+  const result = await drawInTui(tool, { source: "a -> b" });
   assert.ok(result.details.image);
   assert.equal(result.details.notes, undefined);
 
-  await withCapabilities({ images: null }, () => {
+  await withCapabilities({ images: null, hyperlinks: true }, () => {
     const context = { showImages: true, state: {} };
     const collapsed = tool
       .renderResult(result, { expanded: false }, theme, context)
       .render(120)
       .join("\n");
     assert.match(collapsed, /┌/);
-    assert.match(collapsed, /cannot display inline images/);
+    assert.doesNotMatch(collapsed, /cannot display inline images/);
 
     const expanded = tool
       .renderResult(result, { expanded: true }, theme, context)
       .render(120)
       .join("\n");
     assert.match(expanded, /┌/);
-    assert.match(expanded, /file:\/\/\/.*\.png/);
+    assert.match(expanded, /Open PNG: .*\.png/);
     assert.match(expanded, /This terminal cannot display inline images\./);
   });
 
@@ -678,9 +687,36 @@ test("explicit image requests report unsupported inline images", async () => {
   });
 });
 
+test("narrow diagrams shorten connectors without wrapping or moving vertical edges", () => {
+  const view = {
+    display: { format: "unicode", content: "a──────▶b\n        │\nc───────┘" },
+    widthCells: 9,
+  };
+  assert.deepEqual(diagramRows(view, 6), ["a───▶b", "     │", "c────┘"]);
+  assert.deepEqual(diagramRows(view, 9), view.display.content.split("\n"));
+});
+
+test("wide Unicode stays visible in aligned sections at narrow widths", () => {
+  const content =
+    "┌───────┐                 ┌───────┐\n│ first │────request─────▶│ last  │\n└───────┘                 └───────┘";
+  const view = { display: { format: "unicode", content }, widthCells: 35 };
+  const rows = diagramRows(view, 24);
+  assert.ok(rows.every((row) => row.length <= 24));
+  const text = rows.join("\n");
+  for (const label of ["first", "request", "last"]) assert.ok(text.includes(label));
+  assert.equal(text.match(/┌───────┐/gu).length, 2);
+  assert.equal(text.match(/└───────┘/gu).length, 2);
+  assert.deepEqual(diagramRows(view, 35), content.split("\n"));
+  const wide = { display: { format: "unicode", content: "注文".repeat(12) }, widthCells: 48 };
+  const labels = diagramRows(wide, 29).filter((row) => row.includes("注") || row.includes("文"));
+  assert.equal(labels.join(""), wide.display.content);
+  assert.ok(labels.every((row) => row.length * 2 <= 29));
+});
+
 test("the drawn diagram links to its file, so a click opens it for zooming", async () => {
   const { primeDisplay } = await import("@mcuste/pi-diagram-display");
   const { pathToFileURL } = await import("node:url");
+  const { basename } = await import("node:path");
   await primeDisplay();
   const tool = registerWithRasterizer();
   const context = { showImages: true, state: {} };
@@ -688,18 +724,24 @@ test("the drawn diagram links to its file, so a click opens it for zooming", asy
   await withCapabilities({ images: "kitty", hyperlinks: true }, async () => {
     const titled = await drawInTui(tool, { source: "a -> b", title: "Request path" });
     const url = pathToFileURL(titled.details.image.path).href;
-    for (const expanded of [false, true]) {
-      const rows = tool.renderResult(titled, { expanded }, theme, context).render(36);
-      const prefix = `\x1b]8;;${url}\x1b\\`;
-      const suffix = "\x1b]8;;\x1b\\";
-      const labels = rows
-        .filter((row) => row.startsWith(prefix))
-        .map((row) => {
-          assert.ok(row.endsWith(suffix));
-          return row.slice(prefix.length, -suffix.length);
-        });
-      assert.equal(labels.join(""), url);
-    }
+    const collapsed = tool.renderResult(titled, { expanded: false }, theme, context).render(120);
+    assert.ok(collapsed.some((row) => row.includes("Open PNG:") && row.includes(url)));
+    const drawn = tool.renderResult(titled, { expanded: true }, theme, context).render(120);
+    assert.ok(
+      drawn.some((row) => row.includes(`\x1b]8;;${url}`) && row.includes("Request path")),
+      "the title is the link",
+    );
+
+    // Untitled diagrams link their file name.
+    const untitled = await drawInTui(tool, { source: "a -> c" });
+    const rows = tool
+      .renderResult(untitled, { expanded: true }, theme, { showImages: true, state: {} })
+      .render(120);
+    const name = basename(untitled.details.image.path);
+    assert.ok(
+      rows.some((row) => row.includes(name) && row.includes("\x1b]8;;")),
+      "the file name is the link",
+    );
   });
 });
 
@@ -712,7 +754,7 @@ test("a terminal without hyperlink support still shows the PNG URL", async () =>
     const untitled = await drawInTui(tool, { source: "a -> b" });
     const drawn = tool
       .renderResult(untitled, { expanded: true }, theme, { showImages: true, state: {} })
-      .render(120)
+      .render(512)
       .join("\n");
     assert.equal(drawn.includes("\x1b]8;"), false);
     assert.match(drawn, /file:\/\/\/.*\.png/);

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
-import { pathToFileURL } from "node:url";
-import { isRecord, isSessionArtifactPath, parseRenderedPng } from "@mcuste/pi-diagram-core";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { isSessionArtifactPath, lineWidthCells, parseRenderedPng } from "@mcuste/pi-diagram-core";
 import type {
   Component,
   DiagramCallView,
@@ -11,15 +11,12 @@ import type {
 } from "./contracts.js";
 import { ELLIPSIS, truncateWithoutHost } from "./truncate.js";
 
-const PREVIEW_MAX_WIDTH_CELLS = 60;
+export const PREVIEW_MAX_WIDTH_CELLS = 60;
 export const PREVIEW_MAX_HEIGHT_CELLS = 18;
 export const UNBOUNDED_WIDTH_CELLS = Number.MAX_SAFE_INTEGER;
 
-/** Both renderers report the same limitation, and only once per result. */
-export const IMAGE_UNAVAILABLE_WARNING = "This terminal cannot display inline images.";
-
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
-const TUI_PACKAGES = ["@oh-my-pi/pi-tui", "@earendil-works/pi-tui"] as const;
+const TUI_PACKAGES = ["@earendil-works/pi-tui", "@oh-my-pi/pi-tui"] as const;
 
 type ImageProtocol = "kitty" | "iterm2" | "sixel";
 
@@ -32,12 +29,7 @@ interface ImageOptions {
   readonly maxWidthCells: number;
   readonly maxHeightCells: number;
   readonly filename: string;
-  readonly budget?: unknown;
-  readonly imageKey?: string;
 }
-
-/** The file name always comes from the image path. */
-type ImageRequest = Omit<ImageOptions, "filename">;
 
 interface TuiModule {
   readonly getCapabilities?: () => unknown;
@@ -57,22 +49,129 @@ export class TextComponent implements Component {
   constructor(private readonly text: string) {}
 
   render(width: number): string[] {
-    return this.text.split("\n").map((line) => truncateLine(line, width));
+    return this.text
+      .split("\n")
+      .map((line) =>
+        width <= 0
+          ? ""
+          : (tui?.truncateToWidth?.(line, width, ELLIPSIS) ?? truncateWithoutHost(line, width)),
+      );
   }
 
-  /** Nothing is cached between renders, so there is nothing to clear. */
+  // Text rows are computed on each render.
   invalidate(): void {}
 }
 
-/** Pi stops when a rendered line is wider than the terminal. */
-function truncateLine(text: string, width: number): string {
-  if (width <= 0) {
-    return "";
+/** Remove the same columns from every row so vertical edges stay aligned. */
+export function diagramRows(view: DiagramResultView, width: number): string[] {
+  if (width < 1) return [];
+  const rows = view.display.content.split("\n");
+  if (view.widthCells <= width) return rows;
+  if (view.display.format !== "unicode") return panels(rows, width);
+
+  // String offsets only match cell offsets for single-cell characters.
+  if (/^[\x20-\x7e\n─-╿▶◀▲▼]+$/u.test(view.display.content)) {
+    const cuts: number[] = [];
+    let remaining = view.widthCells - width;
+    for (let x = view.widthCells - 2; x > 0 && remaining > 0; x--) {
+      if (
+        !rows.every((row) => {
+          if (x >= row.length) return true;
+          const c = row[x];
+          return (c === " " || c === "─") && row[x - 1] === c && row[x + 1] === c;
+        })
+      )
+        continue;
+      cuts.push(x);
+      remaining--;
+    }
+    if (remaining === 0) {
+      return rows.map((row) => {
+        for (const x of cuts) {
+          if (x < row.length) row = row.slice(0, x) + row.slice(x + 1);
+        }
+        return row;
+      });
+    }
   }
-  const truncate = tui?.truncateToWidth;
-  return truncate === undefined
-    ? truncateWithoutHost(text, width)
-    : truncate(text, width, ELLIPSIS);
+  return panels(rows, width);
+}
+
+// Keep wide glyphs and combining marks at their terminal column, not their UTF-16 offset.
+function cells(row: string): string[] {
+  const result: string[] = [];
+  let last = 0;
+  for (const char of row) {
+    const size = lineWidthCells(char);
+    if (size === 0) {
+      result[last] = (result[last] ?? "") + char;
+    } else {
+      last = result.length;
+      result.push(char);
+      if (size === 2) result.push("");
+    }
+  }
+  return result;
+}
+
+function isLabel(char: string | undefined): boolean {
+  return char !== undefined && /[\p{L}\p{N}]/u.test(char);
+}
+
+// Prefer a gap or one connector over a cut through a box or a label.
+function panelEnd(grid: string[][], start: number, limit: number): number {
+  let end = limit;
+  let best = Infinity;
+  for (let x = limit; x > (start + limit) / 2; x--) {
+    let score = 0;
+    for (const row of grid) {
+      const left = row[x - 1];
+      const right = row[x];
+      if (right === "") score += 1_000;
+      else if (left && right && left !== " " && right !== " ") {
+        score += /[─-╿▶◀▲▼]/u.test(left) || /[─-╿▶◀▲▼]/u.test(right) ? 1 : 100;
+      } else if (
+        (left === " " && isLabel(row[x - 2]) && isLabel(right)) ||
+        (right === " " && isLabel(left) && isLabel(row[x + 1]))
+      ) {
+        score += 10;
+      }
+    }
+    if (score < best) {
+      end = x;
+      best = score;
+      if (score === 0) break;
+    }
+  }
+  return end;
+}
+
+function panels(rows: string[], width: number): string[] {
+  const grid = rows.map(cells);
+  const total = Math.max(...grid.map((row) => row.length));
+  const output: string[] = [];
+  for (let start = 0; start < total; ) {
+    // A wide glyph crossing the previous cut needs its first cell back.
+    const carry = width > 1 && grid.some((row) => row[start] === "") ? 1 : 0;
+    const limit = start + width - carry;
+    const end = limit >= total ? total : panelEnd(grid, start, limit);
+    const section: string[] = [];
+    for (const row of grid) {
+      const from = row[start] === "" ? start - 1 : start;
+      const to = row[end] === "" ? end - 1 : end;
+      const line = to - from > width ? "…" : row.slice(from, to).join("").trimEnd();
+      if (line || section.length) section.push(line);
+    }
+    while (section.at(-1) === "") section.pop();
+    if (section.length) {
+      if (output.length) output.push("");
+      const heading = `Columns ${start + 1}-${end} of ${total}`;
+      if (heading.length <= width) output.push(heading);
+      output.push(...section);
+    }
+    start = end;
+  }
+  return output;
 }
 
 export class StackComponent implements Component {
@@ -86,87 +185,13 @@ export class StackComponent implements Component {
     return this.children.flatMap((child) => child.render(width));
   }
 
-  /** The host builds the image child, so tolerate one that does not invalidate. */
   invalidate(): void {
-    for (const child of this.children) {
-      child.invalidate?.();
-    }
+    for (const child of this.children) child.invalidate?.();
   }
-}
-
-/** A stack that writes its text in the two colors a result row uses. */
-export class ResultComponent extends StackComponent {
-  private readonly theme: DisplayTheme;
-
-  constructor(theme: DisplayTheme) {
-    super();
-    this.theme = theme;
-  }
-
-  line(text: string): void {
-    this.addChild(new TextComponent(this.theme.fg("toolOutput", text)));
-  }
-
-  muted(text: string): void {
-    this.addChild(new TextComponent(this.theme.fg("muted", text)));
-  }
-}
-
-/** Reports a limitation the renderer found, unless the render already reported it. */
-function appendWarning(notes: readonly string[], warning: string): readonly string[] {
-  return notes.includes(warning) ? notes : [...notes, warning];
-}
-
-export interface ImageChoice {
-  readonly picture: Component | undefined;
-  /** The render's own notes, plus the reason there is no image. */
-  readonly notes: readonly string[];
-}
-
-/**
- * Draws the image when the request, the host, and the terminal all allow it. `disabled` is the
- * message for a host that turns inline images off.
- */
-export function chooseImage(
-  view: DiagramResultView,
-  wanted: boolean,
-  draw: (image: DisplayImage) => Component | undefined,
-  disabled?: string,
-): ImageChoice {
-  const image = view.image;
-  if (!wanted || image === undefined) {
-    return { picture: undefined, notes: view.notes };
-  }
-  if (disabled !== undefined) {
-    return { picture: undefined, notes: appendWarning(view.notes, disabled) };
-  }
-  if (imagesSupported() !== true) {
-    return { picture: undefined, notes: appendWarning(view.notes, IMAGE_UNAVAILABLE_WARNING) };
-  }
-  return { picture: draw(image), notes: view.notes };
-}
-
-/** Per-result state for a host that keeps none of its own. */
-const fallbackStates = new WeakMap<object, Record<string, unknown>>();
-
-export function fallbackState(key: object): Record<string, unknown> {
-  let state = fallbackStates.get(key);
-  if (state === undefined) {
-    state = {};
-    fallbackStates.set(key, state);
-  }
-  return state;
 }
 
 let tui: TuiModule | undefined;
 let tuiLoading: Promise<void> | undefined;
-
-type NodeFactory = (kind: string, props: Record<string, unknown>) => { readonly kind: string };
-let ompNodes: { jsx: NodeFactory; nativeRendering: () => boolean } | undefined;
-
-export function nativeNodeFactory(): NodeFactory | undefined {
-  return ompNodes?.nativeRendering() ? ompNodes.jsx : undefined;
-}
 
 /** Resolve from the host so its TUI version wins. */
 export function tuiSpecifier(entry: string | undefined): string | undefined {
@@ -186,7 +211,7 @@ export function tuiSpecifier(entry: string | undefined): string | undefined {
   return undefined;
 }
 
-/** Load the host TUI and run its terminal detection before the first render. */
+/** Load terminal capabilities before tool rendering. */
 export function primeDisplay(): Promise<void> {
   if (tui !== undefined) {
     return Promise.resolve();
@@ -194,20 +219,14 @@ export function primeDisplay(): Promise<void> {
   if (tuiLoading !== undefined) {
     return tuiLoading;
   }
-  const specifier = tuiSpecifier(process.argv[1]);
+  const specifier = tuiSpecifier(process.argv[1]) ?? tuiSpecifier(fileURLToPath(import.meta.url));
   tuiLoading = loadTui(specifier).then((module) => {
-    tui = parseTuiModule(module);
-    if (
-      isRecord(module) &&
-      typeof module.jsx === "function" &&
-      typeof module.nativeRendering === "function"
-    ) {
-      ompNodes = {
-        jsx: module.jsx as NodeFactory,
-        nativeRendering: module.nativeRendering as () => boolean,
-      };
+    const candidate = parseTuiModule(module);
+    if (candidate !== undefined && capabilities(candidate) !== undefined) {
+      tui = candidate;
+    } else {
+      readCapabilities(module);
     }
-    readCapabilities(module);
   });
   return tuiLoading;
 }
@@ -218,7 +237,7 @@ async function loadTui(specifier: string | undefined): Promise<unknown> {
       return await import(specifier);
     } catch {}
   }
-  // Each bundle imports only the TUI package its host supports.
+  // The OMP bundle aliases this import to its embedded TUI.
   try {
     return await import("@earendil-works/pi-tui");
   } catch {
@@ -231,39 +250,20 @@ export function displayLoaded(): boolean {
 }
 
 export function imagesSupported(): boolean | undefined {
-  const supported = currentCapabilities();
+  const supported = tui === undefined ? undefined : capabilities(tui);
   return supported === undefined ? undefined : supported.images !== null;
-}
-
-/** What the loaded host TUI reports about this terminal, if one loaded at all. */
-function currentCapabilities(): ImageCapabilities | undefined {
-  return tui === undefined ? undefined : readCapabilities(tui);
-}
-
-/** The compact image both renderers show beside a result. */
-export function createPreviewImage(
-  image: DisplayImage,
-  theme: DisplayTheme,
-  state: Record<string, unknown>,
-): Component | undefined {
-  return createImage(image, theme, state, {
-    maxWidthCells: PREVIEW_MAX_WIDTH_CELLS,
-    maxHeightCells: PREVIEW_MAX_HEIGHT_CELLS,
-  });
 }
 
 export function createImage(
   image: DisplayImage,
   theme: DisplayTheme,
   state: Record<string, unknown>,
-  options: ImageRequest,
+  options: ImageOptions,
 ): Component | undefined {
   const module = tui;
-  const supported = currentCapabilities();
   if (
     module === undefined ||
-    supported === undefined ||
-    supported.images === null ||
+    capabilities(module)?.images === null ||
     !isSessionArtifactPath(image.path)
   ) {
     return undefined;
@@ -273,7 +273,7 @@ export function createImage(
       readImage(image, state),
       "image/png",
       { fallbackColor: (text: string) => theme.fg("toolOutput", text) },
-      { ...options, filename: image.path },
+      options,
       { widthPx: image.widthPx, heightPx: image.heightPx },
     );
   } catch {
@@ -282,31 +282,35 @@ export function createImage(
 }
 
 export function imageUrl(image: DisplayImage): string | undefined {
-  return currentCapabilities()?.hyperlinks === true && isSessionArtifactPath(image.path)
+  return isSessionArtifactPath(image.path) && existsSync(image.path)
     ? pathToFileURL(image.path).href
     : undefined;
 }
 
-function hyperlink(text: string, url: string): string {
-  return tui?.hyperlink?.(text, url) ?? `\x1b]8;;${url}\x1b\\${text}\x1b]8;;\x1b\\`;
+export function piImageLink(image: DisplayImage | undefined): {
+  url?: string;
+  plain?: Component;
+} {
+  const url = image && imageUrl(image);
+  if (!url) return {};
+  if (tui && capabilities(tui)?.hyperlinks) return { url };
+  return {
+    plain: {
+      render(width) {
+        const rows: string[] = [];
+        if (width < 1) return rows;
+        for (let start = 0; start < url.length; start += width) {
+          rows.push(url.slice(start, start + width));
+        }
+        return rows;
+      },
+      invalidate() {},
+    },
+  };
 }
 
-export function pngLink(image: DisplayImage): Component | undefined {
-  if (!isSessionArtifactPath(image.path) || !existsSync(image.path)) return undefined;
-  const url = pathToFileURL(image.path).href;
-  const linked = currentCapabilities()?.hyperlinks === true;
-  return {
-    render(width) {
-      const rows: string[] = [];
-      if (width < 1) return rows;
-      for (let start = 0; start < url.length; start += width) {
-        const text = url.slice(start, start + width);
-        rows.push(linked ? hyperlink(text, url) : text);
-      }
-      return rows;
-    },
-    invalidate() {},
-  };
+export function hyperlink(text: string, url: string): string {
+  return tui?.hyperlink?.(text, url) ?? `\x1b]8;;${url}\x1b\\${text}\x1b]8;;\x1b\\`;
 }
 
 export function renderCall(view: DiagramCallView, theme: DisplayTheme): Component {
@@ -326,17 +330,23 @@ export function renderCall(view: DiagramCallView, theme: DisplayTheme): Componen
 }
 
 function parseTuiModule(value: unknown): TuiModule | undefined {
-  if (!isRecord(value)) {
+  if (typeof value !== "object" || value === null) {
     return undefined;
   }
-  return typeof value.Image === "function" ? (value as unknown as TuiModule) : undefined;
+  const candidate = value as Record<string, unknown>;
+  return typeof candidate.Image === "function" ? (candidate as unknown as TuiModule) : undefined;
+}
+
+function capabilities(module: TuiModule): ImageCapabilities | undefined {
+  return readCapabilities(module);
 }
 
 function readCapabilities(value: unknown): ImageCapabilities | undefined {
-  if (!isRecord(value)) {
+  if (typeof value !== "object" || value === null) {
     return undefined;
   }
-  const getCapabilities = value.getCapabilities;
+  const fields = value as Record<string, unknown>;
+  const getCapabilities = fields.getCapabilities;
   if (typeof getCapabilities === "function") {
     try {
       return parseCapabilities(getCapabilities());
@@ -344,14 +354,15 @@ function readCapabilities(value: unknown): ImageCapabilities | undefined {
       return undefined;
     }
   }
-  return parseCapabilities(value.TERMINAL, true);
+  return parseCapabilities(fields.TERMINAL, true);
 }
 
 function parseCapabilities(value: unknown, terminal = false): ImageCapabilities | undefined {
-  if (!isRecord(value)) {
+  if (typeof value !== "object" || value === null) {
     return undefined;
   }
-  const imageValue = terminal ? value.imageProtocol : value.images;
+  const fields = value as Record<string, unknown>;
+  const imageValue = terminal ? fields.imageProtocol : fields.images;
   const images =
     imageValue === "kitty" || imageValue === "\x1b_G"
       ? "kitty"
@@ -362,8 +373,8 @@ function parseCapabilities(value: unknown, terminal = false): ImageCapabilities 
           : imageValue === null
             ? null
             : undefined;
-  return images !== undefined && typeof value.hyperlinks === "boolean"
-    ? { images, hyperlinks: value.hyperlinks }
+  return images !== undefined && typeof fields.hyperlinks === "boolean"
+    ? { images, hyperlinks: fields.hyperlinks }
     : undefined;
 }
 
@@ -372,19 +383,29 @@ function readImage(image: DisplayImage, state: Record<string, unknown>): string 
     throw new Error("The image is not in this process's private store.");
   }
   const cached = state.diagramImage;
-  if (isRecord(cached) && cached.path === image.path && typeof cached.encoded === "string") {
-    return cached.encoded;
+  if (typeof cached === "object" && cached !== null) {
+    const { path, encoded } = cached as { path?: unknown; encoded?: unknown };
+    if (path === image.path && typeof encoded === "string") {
+      return encoded;
+    }
   }
 
+  const encoded = readPng(image).toString("base64");
+  state.diagramImage = { path: image.path, encoded };
+  return encoded;
+}
+
+export function readPng(image: DisplayImage): Buffer {
+  if (!isSessionArtifactPath(image.path)) {
+    throw new Error("The image is not in this process's private store.");
+  }
   const bytes = readFileSync(image.path);
   if (bytes.length === 0 || bytes.length > MAX_IMAGE_BYTES) {
     throw new Error(`The image at ${image.path} is ${bytes.length} bytes.`);
   }
-  const checked = parseRenderedPng(bytes, {
+  parseRenderedPng(bytes, {
     widthPx: image.widthPx,
     heightPx: image.heightPx,
   });
-  const encoded = Buffer.from(checked.png).toString("base64");
-  state.diagramImage = { path: image.path, encoded };
-  return encoded;
+  return bytes;
 }

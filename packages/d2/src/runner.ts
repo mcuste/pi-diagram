@@ -31,8 +31,7 @@ import type { D2Source } from "./source.js";
  */
 
 /**
- * 0.7.x draws `shape: sql_table` as an empty box, losing every column. The prebuilt GitHub
- * release binaries stop at 0.7.1, so the pinned path is the module tag, not a release asset.
+ * 0.7.x draws `shape: sql_table` as an empty box, losing every column.
  */
 const MINIMUM_D2_VERSION = "0.8.0";
 const D2_TIMEOUT_SECONDS = 10;
@@ -47,7 +46,7 @@ const SHRINK_HINT = "Use fewer nodes, or split the diagram.";
 
 const INSTALL_HINT =
   "Install the D2 CLI with `brew install d2` or " +
-  "`go install github.com/d2lang/d2@v0.8.1`, or point D2_BIN at an existing one. Version " +
+  "`go install github.com/d2lang/d2@v0.12.1`, or point D2_BIN at an existing one. Version " +
   `${MINIMUM_D2_VERSION} or newer is required.`;
 
 export type AsciiMode = "extended" | "standard";

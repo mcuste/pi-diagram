@@ -25,7 +25,7 @@ const UNSAFE_CSS_IDENTIFIERS: ReadonlySet<string> = new Set([
   "-moz-binding",
 ]);
 const LOCAL_REFERENCE = /^url\(\s*#[A-Za-z_][-A-Za-z0-9_.:]*\s*\)$/iu;
-const EMBEDDED_FONT = /^data:application\/font-woff;base64,[A-Za-z0-9+/=]+$/u;
+const EMBEDDED_FONT = /^data:(?:application\/font-woff|font\/woff2);base64,[A-Za-z0-9+/=]+$/u;
 
 /** A piece of CSS, and the offset where reading it stopped. */
 interface CssToken {
@@ -100,27 +100,36 @@ function parseElement(element: Element): void {
     throw new SvgOutputError(`D2 SVG contains unsupported element <${element.tagName}>.`);
   }
 
+  const href = name === "use" ? element.getAttribute("href") : null;
+  if (name === "use") {
+    const target = href && element.ownerDocument?.getElementById(href.slice(1));
+    if (
+      element.parentNode?.nodeName !== "pattern" ||
+      !href ||
+      !/^#[A-Za-z_][-A-Za-z0-9_.:]*$/u.test(href) ||
+      !target ||
+      target.tagName !== "path" ||
+      target.hasChildNodes()
+    ) {
+      throw new SvgOutputError("D2 sketch patterns can only reuse a local path.");
+    }
+  }
+
   for (let index = 0; index < element.attributes.length; index += 1) {
     const attribute = element.attributes.item(index);
     if (attribute !== null) {
       if (name === "use") {
-        if (attribute.name === "href" || attribute.name === "xlink:href") {
-          const ref = attribute.value;
-          const target = element.ownerDocument?.getElementById(ref.slice(1));
-          if (
-            !/^#[A-Za-z_][-A-Za-z0-9_.:]*$/u.test(ref) ||
-            target?.tagName !== "path" ||
-            target.hasChildNodes()
-          ) {
-            throw new SvgOutputError("D2 SVG use must reference a local path.");
-          }
+        if (
+          (attribute.name === "href" || attribute.name === "xlink:href") &&
+          attribute.value === href
+        ) {
           continue;
         }
         if (attribute.name !== "fill") {
           throw new SvgOutputError(`D2 SVG use contains unsupported attribute ${attribute.name}.`);
         }
       }
-      parseAttribute(attribute.name, attribute.value);
+      parseAttribute(attribute.localName ?? attribute.name, attribute.value);
     }
   }
 
@@ -146,7 +155,7 @@ function parseAttribute(name: string, value: string): void {
   const normalized = name.toLowerCase();
   if (
     normalized.startsWith("on") ||
-    ["action", "data", "href", "src", "xlink:href", "xml:base"].includes(normalized)
+    ["action", "base", "data", "href", "src"].includes(normalized)
   ) {
     throw new SvgOutputError(`D2 SVG contains unsafe attribute ${name}.`);
   }

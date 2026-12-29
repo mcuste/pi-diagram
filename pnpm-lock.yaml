@@ -41,6 +41,9 @@ importers:
       '@resvg/resvg-js':
         specifier: ^2.6.2
         version: 2.6.2
+      woff2-codec:
+        specifier: ^0.3.2
+        version: 0.3.2
 
   packages/display:
     dependencies:
@@ -60,6 +63,9 @@ importers:
       '@xmldom/xmldom':
         specifier: ^0.9.12
         version: 0.9.12
+      woff2-codec:
+        specifier: ^0.3.2
+        version: 0.3.2
     devDependencies:
       '@earendil-works/pi-tui':
         specifier: 1.6.0
@@ -886,6 +892,14 @@ packages:
     resolution: {integrity: sha512-3hu+tD8YzSLGuFYtPRb48vdhKMi0KQV5sn+uWr8+7dMEq/2G/dtLrdDinkLjqq5TIbIBjYJ4Ax/n3YiaW7QM8A==}
     engines: {node: 20 || >=22}
 
+  web-font-codecs-core@0.3.2:
+    resolution: {integrity: sha512-3wE9qh4GXdbBj0h5HUbIkipLDF6x2qKaDwpKP2O7NchUkUcFZFAZup06zC4XevGLlQlsnOmrDH2RuU3DcRFCPA==}
+    engines: {node: '>=24'}
+
+  woff2-codec@0.3.2:
+    resolution: {integrity: sha512-2+sJrLzxOtfF4l55imlBVXKu7T06hA9EbFqCs9A6Pi1Px3S/352N4E9sj7kZQG3LU572mt8NrtvaJtAJLE2ZIg==}
+    engines: {node: '>=24'}
+
   yaml@2.9.1:
     resolution: {integrity: sha512-3NxN8+78OdzbT7C/WjGsyfPAtJaN3FNDsWxv7Y7mcDsT/oOmgW8BpyQQFFBnvZE3j9Y2Sdz1ULFLezL7Eb2yFw==}
     engines: {node: '>= 14.6'}
@@ -1470,5 +1484,11 @@ snapshots:
   undici-types@8.9.0: {}
 
   walk-up-path@4.0.0: {}
+
+  web-font-codecs-core@0.3.2: {}
+
+  woff2-codec@0.3.2:
+    dependencies:
+      web-font-codecs-core: 0.3.2
 
   yaml@2.9.1: {}

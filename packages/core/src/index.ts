@@ -51,6 +51,7 @@ export {
   blankTerminalControls,
   describeCodePoint,
   findTerminalControl,
+  lineWidthCells,
   removeTerminalControls,
   safeErrorMessage,
 } from "./terminal.js";

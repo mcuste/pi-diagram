@@ -9,12 +9,15 @@ export type {
   DisplayTheme,
   RenderOptions,
 } from "./contracts.js";
-export { isOmpRenderContext, ompDisplay, updateOmpDiagramOverlay } from "./omp.js";
+export { type NativeUi, renderOmpResult } from "./omp.js";
 export { piDisplay } from "./pi.js";
+export { DiagramPreview } from "./preview.js";
 export {
+  diagramRows,
   displayLoaded,
   imagesSupported,
   primeDisplay,
+  readPng,
   renderCall as renderDiagramCall,
   tuiSpecifier,
 } from "./shared.js";

@@ -33,6 +33,13 @@ test("output that is not a complete SVG document is refused", () => {
   }
 });
 
+test("sketch patterns and embedded WOFF2 fonts stay self-contained", () => {
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg"><path id="p"/><pattern><use href="#p"/></pattern>' +
+    "<style>@font-face{src:url(data:font/woff2;base64,AAAA)}</style></svg>";
+  assert.equal(parseSafeSvg(svg), svg);
+});
+
 test("active or externally referenced SVG content is refused", () => {
   const hostile = [
     "<svg><script>alert(1)</script></svg>",
@@ -41,6 +48,14 @@ test("active or externally referenced SVG content is refused", () => {
     '<svg><a xlink:href="https://example.com">x</a></svg>',
     '<svg xmlns="http://www.w3.org/2000/svg"><constructor/></svg>',
     '<svg><use href="//example.com/x"/></svg>',
+    '<svg><pattern><use href="https://example.com/shape.svg#p"/></pattern></svg>',
+    '<svg><pattern id="p"><use href="#p"/></pattern></svg>',
+    '<svg xml:base="https://example.com/"><path id="p"/><pattern><use href="#p"/></pattern></svg>',
+    '<svg xmlns:xlink="http://www.w3.org/1999/xlink"><path id="p"/><pattern><use href="#p" xlink:href="//example.com/x"/></pattern></svg>',
+    "<svg><style>@font-face{src:url(https://example.com/font.woff2)}</style></svg>",
+    "<svg><style>@font-face{src:url(data:text/html;base64,AAAA)}</style></svg>",
+    '<svg><path id="p"/><use href="#p"/></svg>',
+    "<svg><pattern><use/></pattern></svg>",
     '<svg onload="alert(1)"></svg>',
     '<svg><text onclick="x">a</text></svg>',
     '<svg><a href="javascript:alert(1)">x</a></svg>',

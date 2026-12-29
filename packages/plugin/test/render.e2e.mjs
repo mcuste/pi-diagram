@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { D2Cli, renderDiagram } from "@mcuste/pi-diagram-d2";
+import { D2Cli, ResvgRasterizer, renderDiagram } from "@mcuste/pi-diagram-d2";
 import registerInto from "../dist/index.js";
 
 const fixtures = join(
@@ -160,6 +160,19 @@ test("the tool the hosts load renders through the real CLI", async () => {
   assert.match(result.content[0].text, /^Request path\n\n/u);
   assert.match(result.content[0].text, BOX_DRAWING);
   assert.equal(result.details.renderedAs, "unicode");
+});
+
+test("the tool draws a labeled edge with D2's embedded fonts", async () => {
+  const diagram = await tool();
+  const result = await diagram.execute(
+    "embedded-font",
+    { source: "direction: right\na -> b: x", title: "t" },
+    undefined,
+    undefined,
+    { mode: "print", cwd: process.cwd() },
+  );
+  assert.ok(result.details.image, result.details.notes?.join("\n"));
+  assert.deepEqual(result.details.notes ?? [], []);
 });
 
 test("the real CLI formats the source before it is checked in", async () => {
@@ -382,6 +395,31 @@ test("the tool the hosts load saves through the real CLI", async () => {
   }
 });
 
+test("multiline D2 labels survive SVG and PNG rendering", async () => {
+  const { rendering, svg } = await drawSvg("multiline-labels.d2", "explain");
+  for (const line of ["1. scanner.Scan()", "(Reads and ignores the --- line)"]) {
+    assert.ok(svg.includes(line), `SVG lost ${line}`);
+  }
+  assert.ok(rendering.image);
+  assert.deepEqual(rendering.notes, []);
+});
+
+test("node and edge labels change PNG pixels with only the embedded fonts", async () => {
+  const rasterizer = new ResvgRasterizer();
+  for (const profile of ["explain", "docs"]) {
+    const { svg } = await drawSvg("flow.d2", profile);
+    const original = await rasterizer.rasterize({ svg });
+    assert.equal(original.systemFonts, false);
+    for (const label of ["client", "request"]) {
+      // Keep all paths, dimensions and fonts identical so only the label can change pixels.
+      const withoutLabel = svg.replace(`>${label}</text>`, "></text>");
+      assert.notEqual(withoutLabel, svg, `missing ${label} in ${profile} SVG`);
+      const blank = await rasterizer.rasterize({ svg: withoutLabel });
+      assert.ok(Buffer.compare(original.png, blank.png) !== 0, `${profile} PNG lost ${label}`);
+    }
+  }
+});
+
 test("a real diagram is drawn as a real PNG, with its own fonts", async () => {
   const rendering = await renderDiagram({ source: await fixture("erd.d2") }, new D2Cli());
 
@@ -398,8 +436,6 @@ test("a real diagram is drawn as a real PNG, with its own fonts", async () => {
   // The header has to agree with what was reported, since the terminal scales by these numbers.
   assert.equal(bytes.readUInt32BE(16), image.widthPx);
   assert.equal(bytes.readUInt32BE(20), image.heightPx);
-  // A diagram with labels compresses to far more than an empty canvas would.
-  assert.ok(bytes.length > 4096, `the image is only ${bytes.length} bytes`);
   // The text drawing is still there, because the terminal may not show images.
   assert.match(rendering.display.content, BOX_DRAWING);
   assert.deepEqual(rendering.notes, []);
@@ -436,33 +472,6 @@ test("a saved png holds the same image the terminal was given", async () => {
       await readFile(join(root, "docs/diagrams/flow.png")),
       await readFile(rendering.image.path),
     );
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-});
-
-test("a label with a line break renders through the real CLI as SVG and PNG", async () => {
-  // D2 draws a multiline label as several tspan elements, which the SVG parser has to accept.
-  const root = await mkdtemp(join(tmpdir(), "pi-diagram-e2e-"));
-  try {
-    const rendering = await renderDiagram(
-      {
-        source: await fixture("multiline-labels.d2"),
-        title: "Multiline",
-        render: "image",
-        save: { dir: "docs/diagrams" },
-        cwd: root,
-      },
-      new D2Cli(),
-    );
-
-    const svg = await readFile(join(root, "docs/diagrams/multiline.svg"), "utf8");
-    for (const line of ["1. scanner.Scan()", "(Reads and ignores the --- line)"]) {
-      assert.ok(svg.includes(line), `SVG lost ${line}`);
-    }
-    assert.ok(rendering.image, "no image was produced");
-    assert.equal(rendering.image.widthPx > 0 && rendering.image.heightPx > 0, true);
-    assert.deepEqual(rendering.notes, []);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

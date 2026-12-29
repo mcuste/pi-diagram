@@ -99,11 +99,8 @@ file. The commit step only receives a complete prepared result. An optional SVG 
 leaves usable text intact and adds a note. An explicit SVG save still fails if no safe SVG can be
 produced. An explicit PNG save writes no empty file when rasterization fails.
 
-Pi switches from Unicode to D2 source when its default tool row expands. It prints the full PNG
-URL in both views and makes it clickable with OSC 8 where supported. OMP 19 replaced the TUI image API.
-The renderer keeps Unicode in the transcript and prints the full `file:///` URL when it has a
-PNG. The terminal decides whether the URL is clickable. Older OMP versions with the legacy
-image API still support the PNG overlay.
+Pi and OMP show Unicode and a PNG link. Ctrl+O opens a fitted preview of the latest PNG.
+Press Esc or Ctrl+O to close it.
 
 Each host bundle names only its own TUI package. `tuiSpecifier` resolves from the real host entry
 point first so the renderer shares the host's image state. The literal import lets a compiled
@@ -113,8 +110,9 @@ The async extension factory resolves the host's TUI before the session starts. E
 all three representations. Unsupported terminals keep Unicode and report the image limitation only
 when the user invokes the image view.
 
-In a terminal the model gets a summary line and the diagram travels in `details`. Print, RPC, and
-JSON modes return Unicode in `content`. `renderCall` draws the waiting row from the arguments and
+In a terminal the model gets a summary line and the diagram travels in `details`. In RPC, JSON and
+print modes, Pi can also return PNGs in raw results. At turn end, Pi projects a text-only
+result for the model. OMP returns text only outside the TUI. `renderCall` draws the waiting row from the arguments and
 leaves the source out.
 
 The package and workspace manifests point Pi at `dist/extension.js` and Oh My Pi at
@@ -163,9 +161,8 @@ omp --no-extensions -e ./packages/plugin/dist/extension-omp.js
 
 Run `pnpm build` again after editing, because the hosts load the bundle.
 
-Run a diagram with the `architecture` profile. In Pi and OMP 19, check that the Unicode diagram
-has a PNG file URL beneath it. In Pi, expand the row to see its D2 source. In OMP 19, press `Ctrl+O` to
-show the latest D2 definition above the editor, then press it again to hide it.
+Run a diagram with the `architecture` profile on each host. Check the Unicode and PNG link.
+Press `Ctrl+O` to open the PNG preview and `Esc` to return to the transcript.
 
 Or install the working copy:
 
@@ -187,11 +184,10 @@ art would break on every upgrade without telling us anything.
 The supported floor is D2 0.8.0. 0.7.x accepts the same flags but draws `shape: sql_table` as an
 empty box, losing every column, and database diagrams are a core use case.
 
-The prebuilt GitHub release binaries stop at v0.7.1, so they are below the floor. Install with
-`brew install d2`, which ships 0.8.1, or from the pinned module version:
+Install with `brew install d2` or build the version used in CI:
 
 ```bash
-go install github.com/d2lang/d2@v0.8.1
+go install github.com/d2lang/d2@v0.12.1
 ```
 
 The module path changed at 0.8: it is `github.com/d2lang/d2`, not `oss.terrastruct.com/d2`.

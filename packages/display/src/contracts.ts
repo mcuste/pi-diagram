@@ -33,7 +33,7 @@ type DisplayText =
 
 export interface DiagramResultView {
   readonly requested: DisplayRequest;
-  readonly source: string;
+  readonly widthCells: number;
   readonly display: DisplayText;
   readonly image: DisplayImage | undefined;
   readonly title: string | undefined;
@@ -56,5 +56,5 @@ export interface DiagramDisplay<TContext> {
     options: RenderOptions,
     theme: DisplayTheme,
     context: TContext,
-  ): DiagramResult;
+  ): Component;
 }

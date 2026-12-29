@@ -1,6 +1,6 @@
 {
   "name": "pi-diagram-workspace",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
   "description": "Workspace for the pi-diagram packages",
   "license": "MIT",
@@ -91,7 +91,8 @@
         ],
         "ignoreDependencies": [
           "@resvg/resvg-js",
-          "@xmldom/xmldom"
+          "@xmldom/xmldom",
+          "woff2-codec"
         ]
       }
     }

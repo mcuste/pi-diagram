@@ -19,7 +19,7 @@ await Promise.all(
       target: "node22",
       sourcemap: true,
       alias,
-      external: ["@resvg/resvg-js", "@xmldom/xmldom", "typebox", tui],
+      external: ["@resvg/resvg-js", "@xmldom/xmldom", "typebox", "woff2-codec", tui],
       logLevel: "warning",
     }),
   ),

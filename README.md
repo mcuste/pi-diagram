@@ -38,12 +38,11 @@ fonts, so the same compact source produces consistent Unicode, SVG, and PNG outp
 - The D2 CLI, version 0.8.0 or newer, on `PATH` or named by `D2_BIN`
 
 ```bash
-brew install d2                          # ships 0.8.1
-go install github.com/d2lang/d2@v0.8.1   # or a pinned build from source
+brew install d2
+go install github.com/d2lang/d2@v0.12.1   # or build the version used in CI
 ```
 
-The prebuilt binaries on D2's GitHub releases page stop at 0.7.1, which draws SQL tables as empty
-boxes, so they are below the supported floor.
+You can also install a [D2 release binary](https://github.com/d2lang/d2/releases/tag/v0.12.1).
 
 D2 is an external dependency on purpose. The extension never downloads a renderer during a tool
 call. Without it, the extension still loads and a call explains how to install it.
@@ -135,9 +134,6 @@ to what the picture does not show, and never hand-write ASCII art or Mermaid. Th
 model to check C4, sequence, class, data, dependency, or tree before drawing a generic flow. The
 tool description contains the detailed profile and shape rules.
 
-When available, the current pane width guides the model's layout and label choices. D2 output
-can still exceed that width.
-
 The result is fewer walls of text: an answer about how parts connect arrives as a picture with a
 few lines around it. The block is appended to whatever the host built, is added once, and is left
 out when the `diagram` tool is not active.
@@ -168,26 +164,32 @@ drawing.
 
 Every call prepares Unicode, SVG, and PNG from the same D2 source.
 
-Pi shows Unicode by default. Press `Ctrl+O` to show the D2 definition and press it again to
-return to the diagram. When PNG generation succeeds, both views show the full `file:///` URL.
-Click it in a terminal that supports hyperlinks, or copy it into a browser.
+The current pane width guides layout and label choices when available.
+Pi and OMP show Unicode by default. Press `Ctrl+O` to open a fitted preview of the latest PNG.
+Press `Esc` or `Ctrl+O` to close it. The terminal and any multiplexer must support the image
+protocol. tmux needs `allow-passthrough`.
 
-OMP 19 replaced the terminal UI API this extension used to display PNGs inline. The transcript
-shows the Unicode diagram instead. When PNG generation succeeds, the full `file:///` URL appears
-below the diagram. Click it if your terminal recognizes file URLs, or copy it into a browser.
+OMP disables automatic image detection inside Herdr. In Herdr 0.9.5, check that `kitty_graphics`
+is enabled under `[terminal]`. With a Kitty graphics terminal such as Ghostty, start OMP with
+`PI_FORCE_IMAGE_PROTOCOL=kitty omp` to request images in that session.
 
-Press `Ctrl+O` to show the latest diagram's D2 definition above the editor. Press it again to
-hide the source. This works even when no PNG was generated and does not take keyboard focus.
-Older OMP versions with the legacy image API use `Ctrl+O` for a PNG overlay instead.
+When a diagram is too wide, the preview shortens horizontal lines and gaps. If it still cannot
+fit, Pi and OMP show consecutive sections from left to right, one below the other.
+
+OMP owns the shared terminal image budget. Closing an overlay does not purge unrelated terminal
+images; the host evicts cached graphics under its normal budget policy.
 
 Per-call overrides remain available when the user requests another method:
 
-- `render: "image"` shows a compact inline PNG where the host supports it. Pi can zoom it with `Ctrl+O`.
-- `render: "unicode"` keeps Unicode in both Pi views.
+- `render: "image"` shows a compact inline PNG. Press `Ctrl+O` for a fitted preview.
+- `render: "unicode"` keeps Unicode in both hosts.
 - `render: "source"` shows the D2 source.
 
-The PNG never enters the model's context. It is written to a private temporary directory and read
-only by the display renderer.
+In the terminal, the display reads the PNG from a private temporary directory. The tool result
+contains no image block.
+
+On terminals with OSC 8 support, both hosts show an `Open PNG` link below the Unicode diagram.
+Use it to open that diagram even after newer diagrams appear.
 
 D2 exports PNG by driving a headless browser it downloads on first use, which this tool will not
 do during a call. Instead the SVG is rasterized locally by
@@ -199,11 +201,19 @@ machine and produce a note.
 
 In a terminal this extension draws the row, so the model reads one line: `Drew "Request path". It
 is on the user's screen, so it is not repeated here.` Saved paths and generation notes come with
-it, so a conversation full of diagrams costs about what a conversation of text costs. Print, RPC,
-and JSON modes have no row to draw, so there the Unicode diagram is the result text.
+it, so a conversation full of diagrams costs about what a conversation of text costs.
 
-Expanding a result replaces Unicode with PNG where supported and adds the display mode, profile,
-D2 version, file paths, diagnostics, and source.
+Pi 0.87.0 and later support persistent context edits. In RPC, JSON and print modes, `auto`
+returns Unicode and a PNG image block when available. `image` returns a title and the PNG.
+`unicode` and `source` opt out. Plain print mode only prints the final answer.
+
+Pi keeps the image in raw history (`get_entries`), which increases session size. At `turn_end`
+the extension replaces the result with text for future model requests and `get_messages`.
+Clients rebuilding the display should read raw entries. Older Pi versions return text only.
+
+Oh My Pi still returns text only to RPC and JSON clients. To send PNGs to clients without
+including them in model requests, OMP needs support for
+[separate client and model tool results](https://github.com/can1357/oh-my-pi/issues/24849).
 
 ## Where files go
 

@@ -68,7 +68,7 @@ D2 exiting zero is not taken as proof the output is usable. Before anything is d
 - Unicode output contains box-drawing characters, so a text-only answer is not mistaken for a
   diagram.
 - Terminal text rejects every control character except diagram line feeds.
-- SVG is parsed as XML. Only static D2 elements, local references, and embedded WOFF font URLs are
+- SVG is parsed as XML. Only static D2 elements, local references, and embedded WOFF or WOFF2 font URLs are
   accepted. Event handlers, active elements, external URLs, unsafe CSS rules, and prototype-key
   lookalikes are refused.
 
@@ -93,25 +93,25 @@ file name come from the model, so both are parsed before anything touches the di
 | Visible before approval | The approval prompt lists the exact paths, and any `save` field uses the `write` tier.                                                                                                                                                                                                                   |
 
 Saved SVG is parsed before it is written. D2's own documentation calls exported SVG web content,
-so active elements, event attributes, `href`, external CSS URLs, and unsafe CSS rules are refused.
-Real output contains only static SVG, embedded WOFF fonts, injected CSS, and namespace URIs.
+so active elements, event attributes, external `href` values, external CSS URLs, and unsafe CSS rules are refused.
+Real output contains only static SVG, embedded WOFF or WOFF2 fonts, injected CSS, and namespace URIs.
 
 ## Drawing the image
 
 D2 exports PNG by driving a headless browser that Playwright downloads on first use, which
 ADR-011 rules out. The image is drawn locally instead, from the SVG this tool already checked.
 
-| Control                    | What happens                                                                                                                                                                                                                                                                             |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| No browser, no network     | resvg draws the SVG in this process. Nothing is fetched or started.                                                                                                                                                                                                                      |
-| Checked input              | Only a structurally parsed SVG reaches the rasterizer.                                                                                                                                                                                                                                   |
-| Fonts from the diagram     | The faces D2 embedded in the SVG are rebuilt as font files in a fresh temporary directory. Every offset and decompressed length is bounded before it is used.                                                                                                                            |
-| Bounded canvas             | Both dimensions and the total area are bounded to 1600 by 2400 pixels. An impossible aspect ratio is refused before drawing.                                                                                                                                                             |
-| Checked output             | The bytes have to be a PNG with a valid signature, chunk structure and checksums, IHDR, IDAT, final IEND, safe dimensions, and the size that was asked for. The temp-store bytes are parsed again before display. A silently ignored option cannot reach the terminal as a broken image. |
-| Out of the model's context | The PNG goes to the temp store and is read back when the row is displayed. Its bytes never enter the tool result the model reads.                                                                                                                                                        |
-| Kept between sessions      | The image is also held in the render cache, in a private directory outside the repository, and dropped after a week.                                                                                                                                                                     |
-| Out of the repository      | Only `formats: ["png"]` with `save.dir` writes one into the workspace, through the same path checks as any other artifact.                                                                                                                                                               |
-| Never sent blind           | A terminal with no image protocol is not sent an image, and none is drawn for it.                                                                                                                                                                                                        |
+| Control                | What happens                                                                                                                                                                                                                                                                             |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No browser, no network | resvg draws the SVG in this process. Nothing is fetched or started.                                                                                                                                                                                                                      |
+| Checked input          | Only a structurally parsed SVG reaches the rasterizer.                                                                                                                                                                                                                                   |
+| Fonts from the diagram | The faces D2 embedded in the SVG are rebuilt as font files in a fresh temporary directory. Every offset and decompressed length is bounded before it is used.                                                                                                                            |
+| Bounded canvas         | Both dimensions and the total area are bounded to 1600 by 2400 pixels. An impossible aspect ratio is refused before drawing.                                                                                                                                                             |
+| Checked output         | The bytes have to be a PNG with a valid signature, chunk structure and checksums, IHDR, IDAT, final IEND, safe dimensions, and the size that was asked for. The temp-store bytes are parsed again before display. A silently ignored option cannot reach the terminal as a broken image. |
+| Model context          | Terminal results contain no PNG bytes. In non-TUI Pi sessions, raw history can include PNGs. Pi applies a text-only context edit at turn end. Keep the extension enabled when resuming an interrupted turn that may lack its edit.                                                       |
+| Kept between sessions  | The image is also held in the render cache, in a private directory outside the repository, and dropped after a week.                                                                                                                                                                     |
+| Out of the repository  | Only `formats: ["png"]` with `save.dir` writes one into the workspace, through the same path checks as any other artifact.                                                                                                                                                               |
+| Never sent blind       | A terminal with no image protocol is not sent an image, and none is drawn for it.                                                                                                                                                                                                        |
 
 resvg reads the fonts it is given and nothing else, so a label with no glyph would come out as an
 empty box. Rather than let that happen quietly, the characters in the SVG's text are compared

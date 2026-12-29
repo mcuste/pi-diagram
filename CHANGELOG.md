@@ -4,6 +4,21 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2026-12-29
+
+### Changed
+
+- Pi and Oh My Pi show a PNG link beside Unicode diagrams. Press `Ctrl+O` to preview the latest PNG.
+- Pi clients receive PNGs alongside Unicode outside the TUI. Pi keeps the image in raw history and excludes it from subsequent model requests ([#14](https://github.com/mcuste/pi-diagram/issues/14)).
+  Oh My Pi RPC and JSON clients still receive text only. PNG delivery requires [OMP #24849](https://github.com/can1357/oh-my-pi/issues/24849).
+- Wide diagrams appear in stacked sections when they cannot fit in one terminal row.
+
+### Fixed
+
+- Restore SVG and PNG output with D2 versions that embed WOFF2 fonts or reuse sketch paths.
+- Restore missing node and edge labels in PNG previews and saved PNGs.
+- Fix a rounding error that prevented some tall diagrams from producing a PNG.
+
 ## [0.8.0] - 2026-11-30
 
 ### Added

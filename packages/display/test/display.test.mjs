@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { HostRegion } from "../../../test/fixtures/host-region.mjs";
-import { piDisplay, primeDisplay, updateOmpDiagramOverlay } from "../dist/index.js";
+import { DiagramPreview, piDisplay, primeDisplay } from "../dist/index.js";
 import { StackComponent, TextComponent, tuiSpecifier } from "../dist/shared.js";
 import { truncateWithoutHost } from "../dist/truncate.js";
 
@@ -28,6 +28,7 @@ test("every rendered line fits the width the host passes in", async () => {
   const view = {
     requested: "unicode",
     display: { format: "unicode", content: WIDE_LINES.join("\n") },
+    widthCells: 152,
     image: undefined,
     title: "title ".repeat(20),
     notes: ["n".repeat(90)],
@@ -207,6 +208,7 @@ test("the host can invalidate every component it wraps", async () => {
   const view = {
     requested: "unicode",
     display: { format: "unicode", content: WIDE_LINES.join("\n") },
+    widthCells: 152,
     image: undefined,
     title: "resume me",
     notes: ["note"],
@@ -250,26 +252,30 @@ test("invalidate reaches nested children and tolerates a host child without it",
   root.render(8);
 });
 
-test("the OMP overlay invalidates the content it wraps", () => {
+test("the Pi preview handles invalidation and releases its shortcut for source results", async () => {
+  const preview = new DiagramPreview();
+  let input;
   let overlay;
   const ui = {
-    expanded: true,
-    getToolsExpanded() {
-      return this.expanded;
-    },
-    setToolsExpanded(value) {
-      this.expanded = value;
+    onTerminalInput(listener) {
+      input = listener;
+      return () => {
+        input = undefined;
+      };
     },
     custom(factory) {
       overlay = factory({ terminal: { rows: 40 } }, colored, { matches: () => false }, () => {});
       return Promise.resolve(undefined);
     },
   };
-  const context = { ui, setInterval: () => {} };
+  const context = { ui };
   const image = { path: "/not-a-session-artifact.png", widthPx: 4, heightPx: 4 };
-  updateOmpDiagramOverlay(context, { image, title: "preview" }, true);
-  assert.ok(overlay !== undefined, "the overlay should have been created");
+  await preview.update(context, { image, title: "preview", requested: "auto" });
+  assert.deepEqual(input("\x0f"), { consume: true });
   const region = new HostRegion(overlay);
   region.render(80);
   assert.doesNotThrow(() => region.invalidate());
+  assert.match(region.render(80).join("\n"), /preview/);
+  await preview.update(context, { image, requested: "source" });
+  assert.equal(input, undefined);
 });

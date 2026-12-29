@@ -27,20 +27,18 @@ import {
 import {
   type Component,
   type DiagramCallView,
-  type DiagramDisplay,
-  type DiagramResult,
+  DiagramPreview,
   type DiagramResultView,
   type DisplayedAs,
   type DisplayTheme,
-  isOmpRenderContext,
-  ompDisplay,
   piDisplay,
   primeDisplay,
-  type RenderOptions,
-  updateOmpDiagramOverlay,
+  readPng,
+  renderOmpResult,
 } from "@mcuste/pi-diagram-display";
 import { type Static, type TLiteral, type TSchema, type TUnion, Type } from "typebox";
 import { textAsset } from "./assets.js";
+import { type PiImageHooks, registerPiImages } from "./pi-images.js";
 
 /**
  * Capped well below what D2 can parse: a diagram that reads clearly in a terminal is a few dozen
@@ -92,7 +90,7 @@ const DiagramProfile = literalUnion(PROFILE_NAMES, {
 
 const DiagramRender = literalUnion(RENDER_MODES, {
   description:
-    "`auto` prepares both Unicode and PNG. The host determines which views are available. Explicit modes override the display for this call.",
+    "`auto` shows Unicode with a PNG link. Ctrl+O previews the latest PNG in Pi and OMP. Explicit modes override the display for this call.",
 });
 
 const DiagramFormat = literalUnion(ARTIFACT_FORMATS);
@@ -170,14 +168,20 @@ interface TextContent {
   readonly text: string;
 }
 
+interface ImageContent {
+  readonly type: "image";
+  readonly mimeType: "image/png";
+  readonly data: string;
+}
+
 interface ToolResult<TDetails> {
-  readonly content: readonly TextContent[];
+  readonly content: readonly (TextContent | ImageContent)[];
   readonly details: TDetails;
 }
 
 interface ToolContext {
   readonly cwd: string;
-  /** Pi identifies TUI mode directly; OMP exposes the same fact as `hasUI`. */
+  readonly sessionManager?: { readonly buildSessionProjection?: unknown };
   readonly mode?: "tui" | "rpc" | "json" | "print";
   readonly hasUI?: boolean;
   readonly ui?: {
@@ -220,7 +224,7 @@ interface ToolDefinition<TParameters extends TSchema, TDetails> {
     options: { readonly expanded: boolean; readonly isPartial: boolean },
     theme: DisplayTheme,
     context?: unknown,
-  ) => DiagramResult;
+  ) => unknown;
   execute(
     toolCallId: string,
     parameters: Static<TParameters>,
@@ -230,7 +234,7 @@ interface ToolDefinition<TParameters extends TSchema, TDetails> {
   ): Promise<ToolResult<TDetails>>;
 }
 
-export interface DiagramExtensionApi {
+export interface DiagramExtensionApi extends PiImageHooks {
   registerTool<TParameters extends TSchema, TDetails>(
     definition: ToolDefinition<TParameters, TDetails>,
   ): void;
@@ -306,7 +310,7 @@ const DRAWN: Readonly<Record<DisplayedAs, string>> = {
 };
 
 /** Prevents the model from redrawing a diagram omitted from its context. */
-function contentFor(rendering: DiagramRendering, drawnHere: boolean): string {
+function contentFor(rendering: DiagramRendering, drawnHere: boolean, imageOnly = false): string {
   const paths = rendering.saved.map((artifact) => artifact.path).join(", ");
   const saved =
     rendering.saved.length === 0
@@ -314,7 +318,11 @@ function contentFor(rendering: DiagramRendering, drawnHere: boolean): string {
       : rendering.saved[0]?.location === "workspace"
         ? `saved in the repository: ${paths}`
         : `saved outside the repository: ${paths}`;
-  const blocks = drawnHere ? [summaryFor(rendering)] : [rendering.title, rendering.display.content];
+  const blocks = drawnHere
+    ? [summaryFor(rendering)]
+    : imageOnly
+      ? [rendering.title ?? "Diagram"]
+      : [rendering.title, rendering.display.content];
   return [...blocks, saved, ...rendering.notes.map((note) => `note: ${note}`)]
     .filter((block): block is string => Boolean(block))
     .join("\n\n");
@@ -388,25 +396,13 @@ function expandedLines(details: DiagramToolDetails, displayedAs: DisplayedAs): r
 function displayView(details: DiagramToolDetails): DiagramResultView {
   return {
     requested: details.requested,
-    source: details.source,
+    widthCells: details.widthCells,
     display: { format: details.renderedAs, content: details.textPreview },
     image: details.image,
     title: details.title,
     notes: details.notes ?? [],
     details: (displayedAs) => expandedLines(details, displayedAs),
   };
-}
-
-/** Each host keeps its own context type, so resolving and rendering stay together. */
-function renderWith<TContext>(
-  display: DiagramDisplay<TContext>,
-  details: DiagramToolDetails,
-  options: RenderOptions,
-  theme: DisplayTheme,
-  rawContext: unknown,
-): DiagramResult {
-  const context = display.resolveContext(details, options, rawContext);
-  return display.renderResult(displayView(details), options, theme, context);
 }
 
 export function registerDiagramTools(
@@ -417,6 +413,8 @@ export function registerDiagramTools(
   const renderer = dependencies.renderer ?? new D2Cli();
   const rasterizer = dependencies.rasterizer ?? new ResvgRasterizer();
   const display = primeDisplay();
+  const preview = new DiagramPreview();
+  const piImages = registerPiImages(pi);
 
   pi.registerTool<typeof DiagramParameters, DiagramToolDetails>({
     name: "diagram",
@@ -433,8 +431,7 @@ export function registerDiagramTools(
       if (theme === undefined) {
         throw new Error("The host did not provide a display theme.");
       }
-      const display = ompTheme === undefined ? piDisplay : ompDisplay;
-      return display.renderCall(callView(args), theme);
+      return piDisplay.renderCall(callView(args), theme);
     },
     async execute(_toolCallId, parameters, signal, _onUpdate, context) {
       const hasTui = context.mode === "tui" || context.hasUI === true;
@@ -456,20 +453,36 @@ export function registerDiagramTools(
         renderer,
         rasterizer,
       );
-      updateOmpDiagramOverlay(
-        context,
-        { image: rendering.image, title: rendering.title, source: rendering.source },
-        (parameters.render ?? "auto") === "auto",
-      );
-      return {
-        content: [{ type: "text", text: contentFor(rendering, drawnHere) }],
-        details: detailsFor(parameters, rendering),
-      };
+      const details = detailsFor(parameters, rendering);
+      if (hasTui && (context.mode === "tui" || context.mode === undefined)) {
+        await preview.update(context, displayView(details));
+      }
+      const attach =
+        piImages &&
+        typeof context.sessionManager?.buildSessionProjection === "function" &&
+        (context.mode === "rpc" || context.mode === "json" || context.mode === "print") &&
+        (details.requested === "auto" || details.requested === "image") &&
+        rendering.image;
+      const content: (TextContent | ImageContent)[] = [
+        {
+          type: "text",
+          text: contentFor(rendering, drawnHere, !!attach && details.requested === "image"),
+        },
+      ];
+      if (attach)
+        content.push({
+          type: "image",
+          mimeType: "image/png",
+          data: readPng(attach).toString("base64"),
+        });
+      return { content, details };
     },
     renderResult(result, options, theme, context) {
-      return isOmpRenderContext(context)
-        ? renderWith(ompDisplay, result.details, options, theme, context)
-        : renderWith(piDisplay, result.details, options, theme, context);
+      const details = result.details;
+      const view = displayView(details);
+      if (preview.native) return renderOmpResult(preview.native, view);
+      const displayContext = piDisplay.resolveContext(details, options, context);
+      return piDisplay.renderResult(view, options, theme, displayContext);
     },
   });
 }
